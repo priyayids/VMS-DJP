@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — unreleased
+### Added
+- Scanner agent (`agent/`): a localhost service on the kiosk PC that drives the Plustek D600 Plus through the Linux
+  replay driver.
+  - Endpoints: `/status` (connected / disconnected / busy), `/scan` (both faces as JPEG), `/cancel`.
+  - It deletes its temp files after every scan. CORS and Chrome's local-network preflight are answered only for the
+    kiosk site.
+- Offline OCR (RapidOCR, bundled models):
+  - Parsers for KTP, SIM, NIP and passport MRZ (with ICAO check digits).
+  - NIK ↔ birth-date cross-check.
+  - Picks the data side of the card automatically.
+- `POST /kiosk/ocr`: stores only the data side as a pending document (single use, bound to its kiosk, 1 h) and
+  returns the parsed fields, a confidence per field, warnings, and a returning-visitor prefill. Photo-only mode is
+  used for manual entry.
+- Registration requires `document_token`, so every visit has an ID image. Optional kiosk face photo.
+- `GET /visitors/{id}/documents`, `GET /documents/{id}/file`: an ID card image needs `visitor.view_id`, and every
+  view is audited.
+- Migration `0003` (`pending_document`).
+
 ## 0.1.0 — unreleased
 ### Added
 - Backend foundation (FastAPI + PostgreSQL 16, Alembic schema `0001`):

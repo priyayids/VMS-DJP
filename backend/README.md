@@ -41,6 +41,15 @@ uv run vms-import --dump backup_djp_YYYY_MM_DD.sql --media <legacy>/public/image
   `legacy_attendance_archive`.
 - Legacy bcrypt passwords keep working and are upgraded to argon2 on first login.
 
+## OCR
+- Engine: RapidOCR (PaddleOCR models on onnxruntime, shipped inside the wheel). It runs offline on the server; card
+  images never leave it.
+- Parsers live in `app/ocr/parse.py` and are tested on synthetic text only.
+- To measure on real scans **on this machine**: `uv run python scripts/ocr_benchmark.py KTP front.png back.png`. It
+  prints booleans and timings, never card text.
+- About 5 s per card (two faces) on CPU.
+- The NIP parser is generic (no sample card yet), so its confidence is capped at 0.5.
+
 ## Test and check
 ```bash
 uv run pytest            # needs the dev Postgres; creates and uses database vms_test
