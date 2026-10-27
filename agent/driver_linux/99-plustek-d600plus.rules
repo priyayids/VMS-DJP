@@ -1,0 +1,4 @@
+# Let users in group "scanner" use the Plustek MobileOffice D600 Plus without sudo.
+# Install: sudo cp tools/99-plustek-d600plus.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+#          sudo usermod -aG scanner $USER   (log out/in), then replug or power-cycle the scanner
+SUBSYSTEM=="usb", ATTR{idVendor}=="07b3", ATTR{idProduct}=="1808", MODE="0660", GROUP="scanner"
