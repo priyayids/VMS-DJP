@@ -1,0 +1,32 @@
+# VMS_SITE_ADDRESS: the names/IPs kiosks and desk PCs use, e.g. "vms.djp.local, 10.10.1.20".
+# `tls internal` = Caddy's own local CA (install its root on kiosk/desk PCs, see deploy/README.md).
+# For a real certificate replace it with:  tls /certs/vms.crt /certs/vms.key
+{$VMS_SITE_ADDRESS:localhost} {
+	tls internal
+	encode gzip
+
+	# ID images are a few MB at most; the API also rejects bodies over 8 MB.
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Only /api reaches FastAPI: its /docs and /openapi.json stay internal.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

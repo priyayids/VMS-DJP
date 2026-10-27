@@ -1,0 +1,79 @@
+# Production stack (Windows Server VM, Docker with Linux containers). Settings come from deploy/.env.
+name: djp-vms
+
+x-api-env: &api-env
+  VMS_JWT_SECRET: ${VMS_JWT_SECRET:?set VMS_JWT_SECRET in deploy/.env}
+  VMS_DATABASE_URL: postgresql+psycopg://vms_app:${VMS_APP_DB_PASSWORD}@db:5432/vms
+  VMS_MIGRATION_DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD}@db:5432/vms
+  VMS_TIMEZONE: Asia/Jakarta
+  TZ: Asia/Jakarta  # local timestamps in logs and report folder names
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: vms
+      VMS_APP_DB_PASSWORD: ${VMS_APP_DB_PASSWORD:?set VMS_APP_DB_PASSWORD in deploy/.env}
+      TZ: Asia/Jakarta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db-init-prod:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vms", "-d", "vms"]
+      interval: 5s
+      retries: 30
+
+  # One-off: brings the schema to this version's head, then exits. The API refuses to start on an older schema.
+  migrate:
+    image: djp-vms-api:${VMS_VERSION:-dev}
+    build: { context: .., dockerfile: deploy/api.Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment: *api-env
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: djp-vms-api:${VMS_VERSION:-dev}
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      - media:/data/media
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    image: djp-vms-web:${VMS_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_AGENT_URL: ${VITE_AGENT_URL:-http://127.0.0.1:8765}
+    restart: unless-stopped
+    environment:
+      VMS_SITE_ADDRESS: ${VMS_SITE_ADDRESS:-localhost}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data   # holds the local CA: back it up, or kiosks must trust a new root
+    depends_on: [api]
+
+  # Only for the legacy cutover: `docker compose --profile legacy up -d legacy-mysql` (see README).
+  legacy-mysql:
+    image: mysql:5.7
+    profiles: [legacy]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LEGACY_MYSQL_PASSWORD:-legacy}
+      MYSQL_DATABASE: legacy
+    tmpfs: [/var/lib/mysql]   # the legacy copy lives in RAM only
+    volumes:
+      - ${LEGACY_DUMP:-./legacy/dump.sql}:/docker-entrypoint-initdb.d/dump.sql:ro
+
+volumes:
+  pgdata:
+  media:
+  caddy_data:
