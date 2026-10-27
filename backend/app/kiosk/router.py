@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import Kiosk, current_kiosk
 from app.core.db import get_db
+from app.documents import storage
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.masters.router import MasterOut, active_items, out
 from app.users.queries import seksi_pkl_options
@@ -47,7 +48,8 @@ class TicketOut(BaseModel):
 
 @router.post("/visits", status_code=201)
 def register(body: RegisterIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) -> TicketOut:
-    visit = register_visit(db, kiosk, body)
+    visit, pending_key = register_visit(db, kiosk, body)
     db.commit()
+    storage.delete(pending_key)  # after the commit: the ID image now lives under the visitor
     # Only the ticket: the kiosk is a public screen and must not echo stored personal data.
     return TicketOut(ticket_code=visit.ticket_code)

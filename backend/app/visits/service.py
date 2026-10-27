@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.deps import Kiosk
 from app.core import clock
+from app.documents import storage
+from app.documents.models import PENDING_TTL, PendingDocument
 from app.masters.models import EscortStaff, Floor, MasterItem, VisitPurpose
 from app.users.queries import seksi_pkl_options
 from app.visitors import validation
-from app.visitors.models import Visitor
+from app.visitors.models import Visitor, VisitorDocument
 from app.visitors.router import IdType, resolve_company
 from app.visits.models import VisitDevice, VisitRequest
 
@@ -62,7 +64,8 @@ class RegisterIn(BaseModel):
     escort_staff_id: int | None = None
     seksi_pkl_user_id: int | None = None
     entry_mode: str = Field(pattern="^(SCAN|CAMERA|MANUAL)$")
-    document_token: str | None = None  # step 3: links the OCR'd ID image; ignored for now
+    document_token: str = Field(min_length=10, max_length=100)  # the ID image from /kiosk/ocr: every visit has one
+    face_photo: str | None = Field(default=None, max_length=1_500_000)  # base64 JPEG from the kiosk camera
 
     _name = field_validator("name")(lambda cls, v: validation.clean_name(v))
     _phone = field_validator("phone")(lambda cls, v: validation.clean_phone(v))
@@ -87,7 +90,34 @@ def _active(db: Session, model: type[MasterItem], item_id: int | None) -> None:
         raise HTTPException(422, "invalid_reference")
 
 
-def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> VisitRequest:
+FACE_PHOTO_BYTES = 1024 * 1024
+
+
+def claim_pending(db: Session, kiosk: Kiosk, token: str, id_type: str) -> PendingDocument:
+    """Single use, same kiosk, same ID type, younger than the TTL; anything else is one error, to reveal nothing."""
+    p = db.query(PendingDocument).filter_by(token=token).with_for_update().one_or_none()
+    if (
+        p is None
+        or p.kiosk_id != kiosk.id
+        or p.claimed_at is not None
+        or p.id_type != id_type
+        or p.created_at < clock.now() - PENDING_TTL
+    ):
+        raise HTTPException(422, "invalid_document")
+    return p
+
+
+def _store(db: Session, doc: VisitorDocument, data: bytes) -> None:
+    db.add(doc)
+    db.flush()
+    doc.storage_key = f"visitors/{doc.visitor_id}/{doc.kind.lower()}/{doc.id}.jpg"
+    storage.write(doc.storage_key, data)  # if the transaction later fails, an orphan file remains: harmless
+
+
+def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> tuple[VisitRequest, str]:
+    """Returns the visit and the pending file to delete once the transaction has committed."""
+    pending = claim_pending(db, kiosk, body.document_token, body.id_type)
+    face = storage.decode_jpeg(body.face_photo, FACE_PHOTO_BYTES) if body.face_photo else None
     _active(db, VisitPurpose, body.purpose_id)
     _active(db, Floor, body.floor_id)
     if body.escort_staff_id is not None:
@@ -142,4 +172,40 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> VisitRequest:
         kiosk=kiosk,
         detail={"ticket_code": visit.ticket_code, **({"visitor_changed": changed} if changed else {})},
     )
-    return visit
+    _store(
+        db,
+        VisitorDocument(
+            visitor_id=visitor.id,
+            visit_request_id=visit.id,
+            kind="ID_CARD",
+            source=pending.source,
+            storage_key=pending.storage_key,
+            sha256=pending.sha256,
+            mime="image/jpeg",
+            width=pending.width,
+            height=pending.height,
+            ocr=pending.ocr,
+            captured_at=pending.created_at,
+        ),
+        storage.path_for(pending.storage_key).read_bytes(),
+    )
+    if face:
+        jpeg, width, height = face
+        _store(
+            db,
+            VisitorDocument(
+                visitor_id=visitor.id,
+                visit_request_id=visit.id,
+                kind="FACE_PHOTO",
+                source="CAMERA",
+                storage_key=f"pending/face-{visit.id}",
+                sha256=storage.sha256(jpeg),
+                mime="image/jpeg",
+                width=width,
+                height=height,
+            ),
+            jpeg,
+        )
+    pending_key = pending.storage_key
+    db.delete(pending)  # single use
+    return visit, pending_key

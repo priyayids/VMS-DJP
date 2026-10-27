@@ -143,3 +143,49 @@ def make_kiosk(db, name: str = "Kiosk Lobi") -> tuple:
 
     token = create_kiosk(db, name)
     return db.query(KioskDevice).order_by(KioskDevice.id.desc()).first(), token
+
+
+@pytest.fixture(autouse=True)
+def isolated_media(tmp_path_factory, monkeypatch):
+    """Tests never touch the real media folder."""
+    from app.core.config import get_settings
+
+    path = tmp_path_factory.mktemp("media")
+    monkeypatch.setattr(get_settings(), "media_dir", path)
+    return path
+
+
+def make_pending(db, kiosk_id: int, id_type: str = "KTP", source: str = "SCANNER", age_minutes: int = 0) -> str:
+    """A pending ID image (synthetic JPEG) as /kiosk/ocr would leave it; returns its token."""
+    import io
+    import secrets
+    from datetime import timedelta
+
+    from PIL import Image
+
+    from app.core import clock
+    from app.documents import storage
+    from app.documents.models import PendingDocument
+
+    buf = io.BytesIO()
+    Image.new("RGB", (100, 63), "white").save(buf, "JPEG")
+    token = secrets.token_urlsafe(32)
+    key = f"pending/{token}.jpg"
+    storage.write(key, buf.getvalue())
+    p = PendingDocument(
+        token=token,
+        kiosk_id=kiosk_id,
+        id_type=id_type,
+        source=source,
+        sha256=storage.sha256(buf.getvalue()),
+        storage_key=key,
+        width=100,
+        height=63,
+        ocr={"fields": {}, "confidence": {}, "warnings": []},
+    )
+    db.add(p)
+    db.flush()
+    if age_minutes:
+        p.created_at = clock.now() - timedelta(minutes=age_minutes)
+        db.flush()
+    return token

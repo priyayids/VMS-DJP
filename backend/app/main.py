@@ -7,6 +7,7 @@ from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.schema_guard import check_schema, current_revision
+from app.documents.router import router as documents_router
 from app.kiosk.router import router as kiosk_router
 from app.masters.router import router as masters_router
 from app.ocr.router import router as ocr_router
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
         visitors_router,
         visits_router,
         ocr_router,
+        documents_router,
     ):
         app.include_router(router, prefix="/api/v1")
     return app

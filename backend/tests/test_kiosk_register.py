@@ -9,7 +9,7 @@ from app.masters.models import EscortStaff, Floor, VisitPurpose
 from app.visitors.models import Visitor
 from app.visits import service
 from app.visits.models import VisitDevice, VisitRequest
-from tests.conftest import auth_header, make_kiosk, make_user, make_visit
+from tests.conftest import auth_header, make_kiosk, make_pending, make_user, make_visit
 
 TODAY = date(2026, 10, 28)
 
@@ -20,16 +20,27 @@ def fixed_today(monkeypatch):
 
 
 @pytest.fixture
-def kiosk(db):
-    return {"X-Kiosk-Token": make_kiosk(db)[1]}
+def kiosk_device(db):
+    return make_kiosk(db)
 
 
 @pytest.fixture
-def refs(db):
+def kiosk(kiosk_device):
+    return {"X-Kiosk-Token": kiosk_device[1]}
+
+
+@pytest.fixture
+def refs(db, kiosk_device):
     p, f, s = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), EscortStaff(name="Andika")
     db.add_all([p, f, s])
     db.flush()
-    return {"purpose_id": p.id, "floor_id": f.id, "escort_staff_id": s.id, "pkl": make_user(db, "SEKSI_PKL")}
+    return {
+        "purpose_id": p.id,
+        "floor_id": f.id,
+        "escort_staff_id": s.id,
+        "pkl": make_user(db, "SEKSI_PKL"),
+        "token": lambda: make_pending(db, kiosk_device[0].id),
+    }
 
 
 def body(refs, **kw):
@@ -46,6 +57,7 @@ def body(refs, **kw):
         "end_date": str(TODAY),
         "details": "Monitoring UPS",
         "entry_mode": "SCAN",
+        "document_token": refs["token"](),
     }
     return b | kw
 
@@ -155,3 +167,68 @@ def test_kiosk_overwrite_of_existing_visitor_is_recorded(client, db, kiosk, refs
     assert sorted(e.detail["visitor_changed"]) == ["name", "phone"]
     assert "089911112222" not in str(e.detail)
     assert db.query(Visitor).filter_by(id_number="3174012345670001").one().needs_review is True
+
+
+def test_register_claims_document(client, db, kiosk, refs, isolated_media):
+    from app.documents.models import PendingDocument
+    from app.visitors.models import VisitorDocument
+
+    b = body(refs)
+    pending_key = db.query(PendingDocument).filter_by(token=b["document_token"]).one().storage_key
+    ticket = client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).json()["ticket_code"]
+    visit = db.query(VisitRequest).filter_by(ticket_code=ticket).one()
+    doc = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, kind="ID_CARD").one()
+    assert doc.storage_key == f"visitors/{visit.visitor_id}/id_card/{doc.id}.jpg"
+    assert (doc.source, doc.mime) == ("SCANNER", "image/jpeg")
+    assert (isolated_media / doc.storage_key).is_file() and not (isolated_media / pending_key).exists()
+    assert db.query(PendingDocument).filter_by(token=b["document_token"]).count() == 0  # single use
+
+
+@pytest.mark.parametrize("case", ["other_kiosk", "used", "expired", "unknown", "wrong_type"])
+def test_token_misuse_rejected(client, db, kiosk, refs, case):
+    if case == "other_kiosk":
+        token = make_pending(db, make_kiosk(db, "Kiosk Lain")[0].id)
+    elif case == "used":
+        token = refs["token"]()
+        assert (
+            client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, document_token=token)).status_code == 201
+        )
+    elif case == "expired":
+        token = make_pending(db, _kiosk_id(db, kiosk), age_minutes=61)
+    elif case == "wrong_type":
+        token = make_pending(db, _kiosk_id(db, kiosk), id_type="SIM")
+    else:
+        token = "never-issued-token-0000"
+    r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, document_token=token))
+    assert (r.status_code, r.json()["detail"]) == (422, "invalid_document")
+
+
+def _kiosk_id(db, header):
+    from app.auth.deps import hash_kiosk_token
+    from app.kiosk.models import KioskDevice
+
+    return db.query(KioskDevice).filter_by(token_hash=hash_kiosk_token(header["X-Kiosk-Token"])).one().id
+
+
+def test_document_token_required(client, kiosk, refs):
+    b = body(refs)
+    del b["document_token"]
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).status_code == 422
+
+
+def test_face_photo_stored(client, db, kiosk, refs):
+    import base64
+    import io
+
+    from PIL import Image
+
+    from app.visitors.models import VisitorDocument
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "gray").save(buf, "JPEG")
+    r = client.post(
+        "/api/v1/kiosk/visits", headers=kiosk, json=body(refs, face_photo=base64.b64encode(buf.getvalue()).decode())
+    )
+    visit = db.query(VisitRequest).filter_by(ticket_code=r.json()["ticket_code"]).one()
+    face = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, kind="FACE_PHOTO").one()
+    assert face.source == "CAMERA" and face.storage_key.startswith(f"visitors/{visit.visitor_id}/face_photo/")

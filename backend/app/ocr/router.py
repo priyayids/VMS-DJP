@@ -1,5 +1,4 @@
 import secrets
-from datetime import timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
@@ -11,7 +10,7 @@ from app.core import clock
 from app.core.db import get_db
 from app.core.normalize import normalize_id_number
 from app.documents import storage
-from app.documents.models import PendingDocument
+from app.documents.models import PENDING_TTL, PendingDocument
 from app.ocr.engine import read_lines
 from app.ocr.parse import Parsed, parse, pick_data_side
 from app.visitors.models import Company, Visitor
@@ -20,7 +19,6 @@ from app.visits.models import VisitDevice, VisitRequest
 
 router = APIRouter(prefix="/kiosk", tags=["kiosk"])
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
-PENDING_TTL = timedelta(hours=1)
 
 
 class OcrIn(BaseModel):
