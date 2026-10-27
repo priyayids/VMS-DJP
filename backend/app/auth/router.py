@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.audit.service import record
 from app.auth.deps import Staff, current_staff, load_staff
 from app.auth.security import DUMMY_HASH, issue_token, verify_password
 from app.core import clock
@@ -41,8 +42,10 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
     if not (user and ok and user.active):
         raise HTTPException(401, "bad_credentials")
     user.last_login_at = clock.now()
+    staff = load_staff(db, user)
+    record(db, action="LOGIN", entity_type="user", entity_id=user.id, staff=staff)
     db.commit()
-    return LoginOut(access_token=issue_token(user.id), user=user_out(load_staff(db, user)))
+    return LoginOut(access_token=issue_token(user.id), user=user_out(staff))
 
 
 @router.get("/me")

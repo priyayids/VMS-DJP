@@ -12,3 +12,8 @@ def now() -> datetime:
 
 def today() -> date:
     return now().astimezone(ZoneInfo(get_settings().timezone)).date()
+
+
+def start_of_day(d: date) -> datetime:
+    """Midnight of `d` in the business timezone, as an aware datetime."""
+    return datetime.combine(d, datetime.min.time(), ZoneInfo(get_settings().timezone))

@@ -2,10 +2,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.schema_guard import check_schema, current_revision
+from app.rbac.router import router as rbac_router
+from app.users.router import router as users_router
 
 
 def create_app() -> FastAPI:
@@ -23,6 +26,6 @@ def create_app() -> FastAPI:
     def version() -> dict:
         return {"version": settings.version_file.read_text().strip(), "schema_revision": current_revision(get_engine())}
 
-    for router in (auth_router,):
+    for router in (auth_router, audit_router, rbac_router, users_router):
         app.include_router(router, prefix="/api/v1")
     return app
