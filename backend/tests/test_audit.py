@@ -18,10 +18,19 @@ def test_audit_filters_by_date_and_action(client, db):
     staff = load_staff(db, admin)
     record(db, action="APPROVE", entity_type="visit_request", entity_id=1, staff=staff)
     record(db, action="CREATE", entity_type="user", entity_id=2, staff=staff)
-    db.add(AuditEvent(at=datetime.fromisoformat("2026-10-20T16:59:00+00:00"), actor_name="x", action="APPROVE",
-                      entity_type="visit_request"))  # 23:59 WIB on the 20th
-    db.add(AuditEvent(at=datetime.fromisoformat(UTC_MIDNIGHT_WIB), actor_name="x", action="APPROVE",
-                      entity_type="visit_request"))  # 00:00 WIB on the 21st
+    db.add(
+        AuditEvent(
+            at=datetime.fromisoformat("2026-10-20T16:59:00+00:00"),
+            actor_name="x",
+            action="APPROVE",
+            entity_type="visit_request",
+        )
+    )  # 23:59 WIB on the 20th
+    db.add(
+        AuditEvent(
+            at=datetime.fromisoformat(UTC_MIDNIGHT_WIB), actor_name="x", action="APPROVE", entity_type="visit_request"
+        )
+    )  # 00:00 WIB on the 21st
     db.flush()
     h = auth_header(admin)
     body = client.get("/api/v1/audit", params={"action": "APPROVE"}, headers=h).json()

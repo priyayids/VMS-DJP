@@ -33,16 +33,31 @@ def refs(db):
 
 
 def body(refs, **kw):
-    b = {"id_type": "KTP", "id_number": "3174012345670001", "name": "Budi Santoso", "phone": "0812 3456 7890",
-         "email": "budi@contoh.co.id", "company": "PT Contoh", "purpose_id": refs["purpose_id"],
-         "floor_id": refs["floor_id"], "start_date": str(TODAY), "end_date": str(TODAY), "details": "Monitoring UPS",
-         "entry_mode": "SCAN"}
+    b = {
+        "id_type": "KTP",
+        "id_number": "3174012345670001",
+        "name": "Budi Santoso",
+        "phone": "0812 3456 7890",
+        "email": "budi@contoh.co.id",
+        "company": "PT Contoh",
+        "purpose_id": refs["purpose_id"],
+        "floor_id": refs["floor_id"],
+        "start_date": str(TODAY),
+        "end_date": str(TODAY),
+        "details": "Monitoring UPS",
+        "entry_mode": "SCAN",
+    }
     return b | kw
 
 
 def with_devices(refs, **kw):
-    return body(refs, devices=[{"type": "Laptop", "brand": "Dell", "purpose": "Konfigurasi"}],
-                escort_staff_id=refs["escort_staff_id"], seksi_pkl_user_id=refs["pkl"].id, **kw)
+    return body(
+        refs,
+        devices=[{"type": "Laptop", "brand": "Dell", "purpose": "Konfigurasi"}],
+        escort_staff_id=refs["escort_staff_id"],
+        seksi_pkl_user_id=refs["pkl"].id,
+        **kw,
+    )
 
 
 def test_register_creates_pending_visit_and_returns_only_ticket(client, db, kiosk, refs):
@@ -60,26 +75,30 @@ def test_register_creates_pending_visit_and_returns_only_ticket(client, db, kios
 
 def test_returning_visitor_with_spaced_nik_updates_same_visitor(client, db, kiosk, refs):
     client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs))
-    r = client.post("/api/v1/kiosk/visits", headers=kiosk,
-                    json=body(refs, id_number="3174 0123 4567 0001", phone="0899 1111 2222"))
+    r = client.post(
+        "/api/v1/kiosk/visits", headers=kiosk, json=body(refs, id_number="3174 0123 4567 0001", phone="0899 1111 2222")
+    )
     assert r.status_code == 201
     visitors = db.query(Visitor).filter_by(id_number="3174012345670001").all()
     assert len(visitors) == 1 and visitors[0].phone == "089911112222"
     assert db.query(VisitRequest).filter_by(visitor_id=visitors[0].id).count() == 2
 
 
-@pytest.mark.parametrize("override", [
-    {"id_number": "317401234567000"},
-    {"id_type": "NIP", "id_number": "19840420200312100211"},
-    {"phone": "0712345"},
-    {"email": "budi@contoh"},
-    {"name": "Bu"},
-    {"end_date": str(TODAY - timedelta(days=1))},
-    {"start_date": str(TODAY - timedelta(days=1))},
-    {"details": "   "},
-    {"company": ""},
-    {"entry_mode": "FAX"},
-])
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"id_number": "317401234567000"},
+        {"id_type": "NIP", "id_number": "19840420200312100211"},
+        {"phone": "0712345"},
+        {"email": "budi@contoh"},
+        {"name": "Bu"},
+        {"end_date": str(TODAY - timedelta(days=1))},
+        {"start_date": str(TODAY - timedelta(days=1))},
+        {"details": "   "},
+        {"company": ""},
+        {"entry_mode": "FAX"},
+    ],
+)
 def test_invalid_fields_422(client, kiosk, refs, override):
     assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, **override)).status_code == 422
 

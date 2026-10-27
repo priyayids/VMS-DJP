@@ -67,26 +67,40 @@ def list_items(kind: str, include_inactive: bool = False, db: Session = Depends(
 
 
 @router.post("/{kind}", status_code=201)
-def create_item(kind: str, body: MasterIn, staff: Staff = Depends(require("master.manage")),
-                db: Session = Depends(get_db)) -> MasterOut:
+def create_item(
+    kind: str, body: MasterIn, staff: Staff = Depends(require("master.manage")), db: Session = Depends(get_db)
+) -> MasterOut:
     item = model_for(kind)(**body.model_dump())
     db.add(item)
     db.flush()
-    record(db, action="CREATE", entity_type=f"master:{kind}", entity_id=item.id, staff=staff, detail={"name": item.name})
+    record(
+        db, action="CREATE", entity_type=f"master:{kind}", entity_id=item.id, staff=staff, detail={"name": item.name}
+    )
     db.commit()
     return out(item)
 
 
 @router.put("/{kind}/{item_id}")
-def update_item(kind: str, item_id: int, body: MasterUpdate, staff: Staff = Depends(require("master.manage")),
-                db: Session = Depends(get_db)) -> MasterOut:
+def update_item(
+    kind: str,
+    item_id: int,
+    body: MasterUpdate,
+    staff: Staff = Depends(require("master.manage")),
+    db: Session = Depends(get_db),
+) -> MasterOut:
     item = db.get(model_for(kind), item_id)
     if item is None:
         raise HTTPException(404, "not_found")
     changed = [f for f, v in body.model_dump().items() if getattr(item, f) != v]
     for f, v in body.model_dump().items():
         setattr(item, f, v)
-    record(db, action="UPDATE", entity_type=f"master:{kind}", entity_id=item.id, staff=staff,
-           detail={"name": item.name, "changed": changed})
+    record(
+        db,
+        action="UPDATE",
+        entity_type=f"master:{kind}",
+        entity_id=item.id,
+        staff=staff,
+        detail={"name": item.name, "changed": changed},
+    )
     db.commit()
     return out(item)

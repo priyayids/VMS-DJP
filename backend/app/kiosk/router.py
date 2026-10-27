@@ -28,9 +28,16 @@ class KioskOptions(BaseModel):
 
 @router.get("/options")
 def options(_: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) -> KioskOptions:
-    lists = {k: [out(i) for i in active_items(db, m)] for k, m in (
-        ("floors", Floor), ("purposes", VisitPurpose), ("escort_staff", EscortStaff),
-        ("device_types", DeviceType), ("device_brands", DeviceBrand))}
+    lists = {
+        k: [out(i) for i in active_items(db, m)]
+        for k, m in (
+            ("floors", Floor),
+            ("purposes", VisitPurpose),
+            ("escort_staff", EscortStaff),
+            ("device_types", DeviceType),
+            ("device_brands", DeviceBrand),
+        )
+    }
     return KioskOptions(**lists, seksi_pkl=[Person(id=u.id, name=u.name) for u in seksi_pkl_options(db)])
 
 
@@ -44,4 +51,3 @@ def register(body: RegisterIn, kiosk: Kiosk = Depends(current_kiosk), db: Sessio
     db.commit()
     # Only the ticket: the kiosk is a public screen and must not echo stored personal data.
     return TicketOut(ticket_code=visit.ticket_code)
-

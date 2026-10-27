@@ -27,8 +27,14 @@ def _decide(db: Session, staff: Staff, visit: VisitRequest, status: str, reason:
         raise HTTPException(409, "invalid_status")
     visit.status, visit.decided_by, visit.decided_at, visit.reject_reason = status, staff.id, clock.now(), reason
     action = "APPROVE" if status == "APPROVED" else "REJECT"
-    record(db, action=action, entity_type="visit_request", entity_id=visit.id, staff=staff,
-           detail={"ticket_code": visit.ticket_code, **({"reason": reason} if reason else {})})
+    record(
+        db,
+        action=action,
+        entity_type="visit_request",
+        entity_id=visit.id,
+        staff=staff,
+        detail={"ticket_code": visit.ticket_code, **({"reason": reason} if reason else {})},
+    )
 
 
 def _assert_can_check_in(db: Session, visit: VisitRequest, escort_staff_id: int) -> None:
@@ -42,15 +48,27 @@ def _assert_can_check_in(db: Session, visit: VisitRequest, escort_staff_id: int)
 
 
 def _check_in(db: Session, staff: Staff, visit: VisitRequest, escort_staff_id: int) -> None:
-    db.add(Attendance(visit_request_id=visit.id, checked_in_at=clock.now(), checked_in_by=staff.id,
-                      escort_staff_id=escort_staff_id))
+    db.add(
+        Attendance(
+            visit_request_id=visit.id,
+            checked_in_at=clock.now(),
+            checked_in_by=staff.id,
+            escort_staff_id=escort_staff_id,
+        )
+    )
     try:
         with db.begin_nested():
             db.flush()
     except IntegrityError:  # the partial unique index caught a concurrent check-in
         raise HTTPException(409, "already_inside") from None
-    record(db, action="CHECK-IN", entity_type="visit_request", entity_id=visit.id, staff=staff,
-           detail={"ticket_code": visit.ticket_code})
+    record(
+        db,
+        action="CHECK-IN",
+        entity_type="visit_request",
+        entity_id=visit.id,
+        staff=staff,
+        detail={"ticket_code": visit.ticket_code},
+    )
 
 
 def approve(db: Session, staff: Staff, visit_id: int) -> VisitRequest:
@@ -93,6 +111,12 @@ def check_out(db: Session, staff: Staff, attendance_id: int) -> VisitRequest:
     # Allowed even when the visit's dates have passed: overnight data-center work is normal.
     attendance.checked_out_at, attendance.checked_out_by = clock.now(), staff.id
     visit = db.get_one(VisitRequest, attendance.visit_request_id)
-    record(db, action="CHECK-OUT", entity_type="visit_request", entity_id=visit.id, staff=staff,
-           detail={"ticket_code": visit.ticket_code})
+    record(
+        db,
+        action="CHECK-OUT",
+        entity_type="visit_request",
+        entity_id=visit.id,
+        staff=staff,
+        detail={"ticket_code": visit.ticket_code},
+    )
     return visit

@@ -27,7 +27,9 @@ def seed_defaults(db: Session) -> None:
             db.add_all(RolePermission(role_id=role.id, permission_code=p) for p in sorted(perms))
     if super_admin := db.query(Role).filter_by(code=SYSTEM_ROLE).one_or_none():
         have = {p for (p,) in db.query(RolePermission.permission_code).filter_by(role_id=super_admin.id)}
-        db.add_all(RolePermission(role_id=super_admin.id, permission_code=p) for p in DEFAULT_ROLES[SYSTEM_ROLE][1] - have)
+        db.add_all(
+            RolePermission(role_id=super_admin.id, permission_code=p) for p in DEFAULT_ROLES[SYSTEM_ROLE][1] - have
+        )
     db.flush()
 
 

@@ -47,8 +47,15 @@ class UserRow(BaseModel):
 
 
 def row(db: Session, u: AppUser) -> UserRow:
-    return UserRow(id=u.id, username=u.username, name=u.name, role_id=u.role_id,
-                   role_code=db.get_one(Role, u.role_id).code, active=u.active, last_login_at=u.last_login_at)
+    return UserRow(
+        id=u.id,
+        username=u.username,
+        name=u.name,
+        role_id=u.role_id,
+        role_code=db.get_one(Role, u.role_id).code,
+        active=u.active,
+        last_login_at=u.last_login_at,
+    )
 
 
 def get_role(db: Session, role_id: int) -> Role:
@@ -74,7 +81,9 @@ def create_user(body: UserCreate, staff: Staff = Depends(manage), db: Session = 
     get_role(db, body.role_id)
     if db.query(AppUser).filter(func.lower(AppUser.username) == body.username.lower()).first():
         raise HTTPException(409, "username_taken")
-    u = AppUser(username=body.username, name=body.name, role_id=body.role_id, password_hash=hash_password(body.password))
+    u = AppUser(
+        username=body.username, name=body.name, role_id=body.role_id, password_hash=hash_password(body.password)
+    )
     db.add(u)
     db.flush()
     record(db, action="CREATE", entity_type="user", entity_id=u.id, staff=staff, detail={"username": u.username})
@@ -83,7 +92,9 @@ def create_user(body: UserCreate, staff: Staff = Depends(manage), db: Session = 
 
 
 @router.put("/{user_id}")
-def update_user(user_id: int, body: UserUpdate, staff: Staff = Depends(manage), db: Session = Depends(get_db)) -> UserRow:
+def update_user(
+    user_id: int, body: UserUpdate, staff: Staff = Depends(manage), db: Session = Depends(get_db)
+) -> UserRow:
     u = db.get(AppUser, user_id)
     if u is None:
         raise HTTPException(404, "not_found")

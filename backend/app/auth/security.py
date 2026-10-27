@@ -33,8 +33,12 @@ def issue_token(user_id: int) -> str:
 def decode_token(token: str) -> int:
     """Returns the user id; raises jwt.PyJWTError for any invalid or expired token."""
     # Times are checked against app.core.clock (not PyJWT's wall clock) so the whole app shares one notion of now.
-    payload = jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"],
-                         options={"require": ["exp", "sub"], "verify_exp": False, "verify_iat": False})
+    payload = jwt.decode(
+        token,
+        get_settings().jwt_secret,
+        algorithms=["HS256"],
+        options={"require": ["exp", "sub"], "verify_exp": False, "verify_iat": False},
+    )
     if payload["exp"] <= clock.now().timestamp():
         raise jwt.ExpiredSignatureError("token expired")
     return int(payload["sub"])

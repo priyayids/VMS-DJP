@@ -90,9 +90,18 @@ _stats = (
 
 def visitor_out(db: Session, v: Visitor, n: int | None = None, last: datetime | None = None) -> VisitorOut:
     company = db.get(Company, v.company_id) if v.company_id else None
-    return VisitorOut(id=v.id, id_type=v.id_type, id_number_masked=mask_id(v.id_number), name=v.name, phone=v.phone,
-                      email=v.email, company=CompanyOut(id=company.id, name=company.name) if company else None,
-                      needs_review=v.needs_review, visit_count=n or 0, last_visit_at=last)
+    return VisitorOut(
+        id=v.id,
+        id_type=v.id_type,
+        id_number_masked=mask_id(v.id_number),
+        name=v.name,
+        phone=v.phone,
+        email=v.email,
+        company=CompanyOut(id=company.id, name=company.name) if company else None,
+        needs_review=v.needs_review,
+        visit_count=n or 0,
+        last_visit_at=last,
+    )
 
 
 def get_visitor(db: Session, visitor_id: int) -> Visitor:
@@ -103,7 +112,9 @@ def get_visitor(db: Session, visitor_id: int) -> Visitor:
 
 
 @router.get("", dependencies=[Depends(current_staff)])
-def list_visitors(q: str | None = None, page: Paging = Depends(paging), db: Session = Depends(get_db)) -> Page[VisitorOut]:
+def list_visitors(
+    q: str | None = None, page: Paging = Depends(paging), db: Session = Depends(get_db)
+) -> Page[VisitorOut]:
     stmt = (
         select(Visitor, _stats.c.n, _stats.c.last)
         .outerjoin(_stats, _stats.c.visitor_id == Visitor.id)
@@ -113,10 +124,13 @@ def list_visitors(q: str | None = None, page: Paging = Depends(paging), db: Sess
     if q and q.strip():
         term = q.strip()
         digits = "".join(c for c in term if c.isalnum()).upper()
-        stmt = stmt.where(or_(Visitor.name.ilike(f"%{term}%"), Company.name.ilike(f"%{term}%"),
-                              Visitor.id_number == digits))
+        stmt = stmt.where(
+            or_(Visitor.name.ilike(f"%{term}%"), Company.name.ilike(f"%{term}%"), Visitor.id_number == digits)
+        )
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.execute(stmt.order_by(_stats.c.last.desc().nulls_last(), Visitor.name).limit(page.limit).offset(page.offset))
+    rows = db.execute(
+        stmt.order_by(_stats.c.last.desc().nulls_last(), Visitor.name).limit(page.limit).offset(page.offset)
+    )
     return Page(items=[visitor_out(db, v, n, last) for v, n, last in rows], total=total)
 
 
@@ -125,12 +139,15 @@ def visitor_detail(visitor_id: int, db: Session = Depends(get_db)) -> VisitorDet
     v = get_visitor(db, visitor_id)
     visits = db.query(VisitRequest).filter_by(visitor_id=v.id).order_by(VisitRequest.created_at.desc()).all()
     base = visitor_out(db, v, len(visits), visits[0].created_at if visits else None)
-    return VisitorDetail(**base.model_dump(), visits=[VisitBrief.model_validate(x, from_attributes=True) for x in visits])
+    return VisitorDetail(
+        **base.model_dump(), visits=[VisitBrief.model_validate(x, from_attributes=True) for x in visits]
+    )
 
 
 @router.get("/{visitor_id}/id-number")
-def reveal_id_number(visitor_id: int, staff: Staff = Depends(require("visitor.view_id")),
-                     db: Session = Depends(get_db)) -> dict[str, str | None]:
+def reveal_id_number(
+    visitor_id: int, staff: Staff = Depends(require("visitor.view_id")), db: Session = Depends(get_db)
+) -> dict[str, str | None]:
     v = get_visitor(db, visitor_id)
     record(db, action="VIEW_ID", entity_type="visitor", entity_id=v.id, staff=staff)
     db.commit()
@@ -138,15 +155,30 @@ def reveal_id_number(visitor_id: int, staff: Staff = Depends(require("visitor.vi
 
 
 @router.put("/{visitor_id}")
-def edit_visitor(visitor_id: int, body: VisitorEdit, staff: Staff = Depends(require("visitor.edit")),
-                 db: Session = Depends(get_db)) -> VisitorOut:
+def edit_visitor(
+    visitor_id: int, body: VisitorEdit, staff: Staff = Depends(require("visitor.edit")), db: Session = Depends(get_db)
+) -> VisitorOut:
     v = get_visitor(db, visitor_id)
-    clash = db.query(Visitor).filter(Visitor.id != v.id, Visitor.id_type == body.id_type,
-                                     Visitor.id_number == body.id_number, Visitor.deleted_at.is_(None)).first()
+    clash = (
+        db.query(Visitor)
+        .filter(
+            Visitor.id != v.id,
+            Visitor.id_type == body.id_type,
+            Visitor.id_number == body.id_number,
+            Visitor.deleted_at.is_(None),
+        )
+        .first()
+    )
     if clash:
         raise HTTPException(409, "visitor_exists")
-    new = {"name": body.name, "phone": body.phone, "email": body.email, "id_type": body.id_type,
-           "id_number": body.id_number, "company_id": resolve_company(db, body.company_name).id}
+    new = {
+        "name": body.name,
+        "phone": body.phone,
+        "email": body.email,
+        "id_type": body.id_type,
+        "id_number": body.id_number,
+        "company_id": resolve_company(db, body.company_name).id,
+    }
     changed = [f for f, val in new.items() if getattr(v, f) != val]
     for f, val in new.items():
         setattr(v, f, val)

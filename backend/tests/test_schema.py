@@ -30,8 +30,12 @@ def test_check_schema_detects_stale_db():
 
 def test_one_open_attendance_per_visit(db):
     v = make_visit(db)
-    db.add_all([Attendance(visit_request_id=v.id, checked_in_at=clock.now()),
-                Attendance(visit_request_id=v.id, checked_in_at=clock.now())])
+    db.add_all(
+        [
+            Attendance(visit_request_id=v.id, checked_in_at=clock.now()),
+            Attendance(visit_request_id=v.id, checked_in_at=clock.now()),
+        ]
+    )
     with pytest.raises(IntegrityError):
         db.flush()
 
@@ -48,7 +52,9 @@ def test_visit_dates_check(db):
 
 
 def test_visitor_id_unique_only_when_live(db):
-    a = make_visitor(db, )
+    a = make_visitor(
+        db,
+    )
     a.id_number = "3174012345670001"
     db.flush()
     nested = db.begin_nested()

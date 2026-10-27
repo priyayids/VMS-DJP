@@ -45,8 +45,10 @@ def test_approve_then_checkin_then_checkout_audited(client, db, pkl, escort):
     assert r.status_code == 200 and r.json()["open_attendance_id"]
     r = post(client, pkl, f"/attendance/{r.json()['open_attendance_id']}/checkout")
     assert r.status_code == 200 and r.json()["open_attendance_id"] is None
-    actions = [e.action for e in db.query(AuditEvent).filter_by(entity_type="visit_request", entity_id=v.id)
-               .order_by(AuditEvent.id)]
+    actions = [
+        e.action
+        for e in db.query(AuditEvent).filter_by(entity_type="visit_request", entity_id=v.id).order_by(AuditEvent.id)
+    ]
     assert actions == ["APPROVE", "CHECK-IN", "CHECK-OUT"]
 
 

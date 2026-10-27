@@ -109,14 +109,30 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> VisitRequest:
     db.flush()
 
     visit = VisitRequest(
-        ticket_code=new_ticket(db), visitor_id=visitor.id, company_id=company.id, purpose_id=body.purpose_id,
-        floor_id=body.floor_id, start_date=body.start_date, end_date=body.end_date, details=body.details,
-        document_number=body.document_number or None, status="PENDING", escort_staff_id=body.escort_staff_id,
-        seksi_pkl_user_id=body.seksi_pkl_user_id, kiosk_id=kiosk.id, entry_mode=body.entry_mode,
+        ticket_code=new_ticket(db),
+        visitor_id=visitor.id,
+        company_id=company.id,
+        purpose_id=body.purpose_id,
+        floor_id=body.floor_id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        details=body.details,
+        document_number=body.document_number or None,
+        status="PENDING",
+        escort_staff_id=body.escort_staff_id,
+        seksi_pkl_user_id=body.seksi_pkl_user_id,
+        kiosk_id=kiosk.id,
+        entry_mode=body.entry_mode,
     )
     db.add(visit)
     db.flush()
     db.add_all(VisitDevice(visit_request_id=visit.id, **d.model_dump()) for d in body.devices or [])
-    record(db, action="REGISTER", entity_type="visit_request", entity_id=visit.id, kiosk=kiosk,
-           detail={"ticket_code": visit.ticket_code})
+    record(
+        db,
+        action="REGISTER",
+        entity_type="visit_request",
+        entity_id=visit.id,
+        kiosk=kiosk,
+        detail={"ticket_code": visit.ticket_code},
+    )
     return visit

@@ -31,7 +31,16 @@ def create_app() -> FastAPI:
     def version() -> dict:
         return {"version": settings.version_file.read_text().strip(), "schema_revision": current_revision(get_engine())}
 
-    for router in (auth_router, audit_router, rbac_router, users_router, masters_router, kiosk_router, companies_router,
-                   visitors_router, visits_router):
+    for router in (
+        auth_router,
+        audit_router,
+        rbac_router,
+        users_router,
+        masters_router,
+        kiosk_router,
+        companies_router,
+        visitors_router,
+        visits_router,
+    ):
         app.include_router(router, prefix="/api/v1")
     return app

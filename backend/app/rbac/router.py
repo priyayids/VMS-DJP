@@ -52,22 +52,31 @@ def list_roles(db: Session = Depends(get_db)) -> list[RoleOut]:
 
 
 @router.post("/roles", status_code=201)
-def create_role(body: RoleCreate, staff: Staff = Depends(require("role.manage")), db: Session = Depends(get_db)) -> RoleOut:
+def create_role(
+    body: RoleCreate, staff: Staff = Depends(require("role.manage")), db: Session = Depends(get_db)
+) -> RoleOut:
     if db.query(Role).filter_by(code=body.code).first():
         raise HTTPException(409, "role_code_taken")
     role = Role(code=body.code, name=body.name)
     db.add(role)
     db.flush()
     db.add_all(RolePermission(role_id=role.id, permission_code=p) for p in body.permissions)
-    record(db, action="CREATE", entity_type="role", entity_id=role.id, staff=staff,
-           detail={"code": role.code, "permissions": body.permissions})
+    record(
+        db,
+        action="CREATE",
+        entity_type="role",
+        entity_id=role.id,
+        staff=staff,
+        detail={"code": role.code, "permissions": body.permissions},
+    )
     db.commit()
     return role_out(db, role)
 
 
 @router.put("/roles/{role_id}")
-def update_role(role_id: int, body: RoleIn, staff: Staff = Depends(require("role.manage")),
-                db: Session = Depends(get_db)) -> RoleOut:
+def update_role(
+    role_id: int, body: RoleIn, staff: Staff = Depends(require("role.manage")), db: Session = Depends(get_db)
+) -> RoleOut:
     role = db.get(Role, role_id)
     if role is None:
         raise HTTPException(404, "not_found")
@@ -76,11 +85,18 @@ def update_role(role_id: int, body: RoleIn, staff: Staff = Depends(require("role
     if role.is_system and not new >= LOCKED_PERMISSIONS:
         raise HTTPException(409, "system_role_locked")
     old = {p for (p,) in db.query(RolePermission.permission_code).filter_by(role_id=role.id)}
-    db.query(RolePermission).filter(RolePermission.role_id == role.id,
-                                    RolePermission.permission_code.in_(old - new)).delete()
+    db.query(RolePermission).filter(
+        RolePermission.role_id == role.id, RolePermission.permission_code.in_(old - new)
+    ).delete()
     db.add_all(RolePermission(role_id=role.id, permission_code=p) for p in sorted(new - old))
     role.name = body.name
-    record(db, action="UPDATE", entity_type="role", entity_id=role.id, staff=staff,
-           detail={"added": sorted(new - old), "removed": sorted(old - new)})
+    record(
+        db,
+        action="UPDATE",
+        entity_type="role",
+        entity_id=role.id,
+        staff=staff,
+        detail={"added": sorted(new - old), "removed": sorted(old - new)},
+    )
     db.commit()
     return role_out(db, role)

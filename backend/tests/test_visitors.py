@@ -43,24 +43,40 @@ def test_detail_includes_visits_and_counts(client, db):
 
 def test_reveal_requires_view_id_and_is_audited(client, db):
     v = visitor_with_nik(db)
-    assert client.get(f"/api/v1/visitors/{v.id}/id-number", headers=auth_header(make_user(db, "SEKSI_PKL"))).status_code == 403
+    assert (
+        client.get(f"/api/v1/visitors/{v.id}/id-number", headers=auth_header(make_user(db, "SEKSI_PKL"))).status_code
+        == 403
+    )
     admin = make_user(db)
     r = client.get(f"/api/v1/visitors/{v.id}/id-number", headers=auth_header(admin))
     assert r.json() == {"id_number": NIK}
-    assert db.query(AuditEvent).filter_by(action="VIEW_ID", entity_type="visitor", entity_id=v.id,
-                                          actor_user_id=admin.id).count() == 1
+    assert (
+        db.query(AuditEvent)
+        .filter_by(action="VIEW_ID", entity_type="visitor", entity_id=v.id, actor_user_id=admin.id)
+        .count()
+        == 1
+    )
 
 
 def edit_body(**kw):
-    body = {"name": "BUDI SANTOSO", "phone": "081234567890", "email": "budi@contoh.co.id",
-            "company_name": "PT Contoh", "id_type": "KTP", "id_number": NIK}
+    body = {
+        "name": "BUDI SANTOSO",
+        "phone": "081234567890",
+        "email": "budi@contoh.co.id",
+        "company_name": "PT Contoh",
+        "id_type": "KTP",
+        "id_number": NIK,
+    }
     return body | kw
 
 
 def test_edit_audit_has_field_names_not_values(client, db):
     v = visitor_with_nik(db)
-    r = client.put(f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SEKSI_PKL")),
-                   json=edit_body(phone="0811 1111 2222"))
+    r = client.put(
+        f"/api/v1/visitors/{v.id}",
+        headers=auth_header(make_user(db, "SEKSI_PKL")),
+        json=edit_body(phone="0811 1111 2222"),
+    )
     assert r.status_code == 200 and r.json()["phone"] == "081111112222"
     e = db.query(AuditEvent).filter_by(action="UPDATE", entity_type="visitor", entity_id=v.id).one()
     assert "phone" in e.detail["changed"] and "081111112222" not in str(e.detail)
@@ -68,8 +84,12 @@ def test_edit_audit_has_field_names_not_values(client, db):
 
 def test_edit_requires_visitor_edit(client, db):
     v = visitor_with_nik(db)
-    assert client.put(f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SECURITY")),
-                      json=edit_body()).status_code == 403
+    assert (
+        client.put(
+            f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SECURITY")), json=edit_body()
+        ).status_code
+        == 403
+    )
 
 
 def test_edit_validates_id_number(client, db):

@@ -96,11 +96,19 @@ def _ref(db: Session, model, ref_id: int | None) -> Ref | None:
 def visit_row(db: Session, v: VisitRequest) -> VisitRow:
     person = db.get_one(Visitor, v.visitor_id)
     return VisitRow(
-        id=v.id, ticket_code=v.ticket_code, status=v.status, start_date=v.start_date, end_date=v.end_date,
-        visitor=VisitorBrief(id=person.id, name=person.name, id_type=person.id_type,
-                             id_number_masked=mask_id(person.id_number)),
-        company=_ref(db, Company, v.company_id), purpose=_ref(db, VisitPurpose, v.purpose_id),
-        floor=_ref(db, Floor, v.floor_id), created_at=v.created_at, decided_at=v.decided_at,
+        id=v.id,
+        ticket_code=v.ticket_code,
+        status=v.status,
+        start_date=v.start_date,
+        end_date=v.end_date,
+        visitor=VisitorBrief(
+            id=person.id, name=person.name, id_type=person.id_type, id_number_masked=mask_id(person.id_number)
+        ),
+        company=_ref(db, Company, v.company_id),
+        purpose=_ref(db, VisitPurpose, v.purpose_id),
+        floor=_ref(db, Floor, v.floor_id),
+        created_at=v.created_at,
+        decided_at=v.decided_at,
     )
 
 
@@ -110,12 +118,24 @@ def visit_detail(db: Session, v: VisitRequest) -> VisitDetail:
     entries = db.query(Attendance).filter_by(visit_request_id=v.id).order_by(Attendance.checked_in_at).all()
     devices = db.query(VisitDevice).filter_by(visit_request_id=v.id).order_by(VisitDevice.id)
     return VisitDetail(
-        **visit_row(db, v).model_dump(), details=v.details, document_number=v.document_number,
-        reject_reason=v.reject_reason, decided_by=_ref(db, AppUser, v.decided_by),
-        escort=_ref(db, EscortStaff, v.escort_staff_id), seksi_pkl=_ref(db, AppUser, v.seksi_pkl_user_id),
-        entry_mode=v.entry_mode, devices=[DeviceOut.model_validate(d, from_attributes=True) for d in devices],
-        attendance=[AttendanceOut(id=a.id, checked_in_at=a.checked_in_at, checked_out_at=a.checked_out_at,
-                                  escort=_ref(db, EscortStaff, a.escort_staff_id)) for a in entries],
+        **visit_row(db, v).model_dump(),
+        details=v.details,
+        document_number=v.document_number,
+        reject_reason=v.reject_reason,
+        decided_by=_ref(db, AppUser, v.decided_by),
+        escort=_ref(db, EscortStaff, v.escort_staff_id),
+        seksi_pkl=_ref(db, AppUser, v.seksi_pkl_user_id),
+        entry_mode=v.entry_mode,
+        devices=[DeviceOut.model_validate(d, from_attributes=True) for d in devices],
+        attendance=[
+            AttendanceOut(
+                id=a.id,
+                checked_in_at=a.checked_in_at,
+                checked_out_at=a.checked_out_at,
+                escort=_ref(db, EscortStaff, a.escort_staff_id),
+            )
+            for a in entries
+        ],
         open_attendance_id=next((a.id for a in entries if a.checked_out_at is None), None),
     )
 
@@ -139,8 +159,13 @@ def list_visits(
         stmt = stmt.where(VisitRequest.start_date <= date, VisitRequest.end_date >= date)
     if q and q.strip():
         term = q.strip()
-        stmt = stmt.where(or_(VisitRequest.ticket_code == normalize_ticket(term), Visitor.name.ilike(f"%{term}%"),
-                              Company.name.ilike(f"%{term}%")))
+        stmt = stmt.where(
+            or_(
+                VisitRequest.ticket_code == normalize_ticket(term),
+                Visitor.name.ilike(f"%{term}%"),
+                Company.name.ilike(f"%{term}%"),
+            )
+        )
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     # The approval queue is worked oldest first; everything else newest first.
     order = VisitRequest.created_at.asc() if status == "PENDING" else VisitRequest.created_at.desc()
@@ -170,31 +195,40 @@ def _done(db: Session, visit: VisitRequest) -> VisitDetail:
 
 
 @router.post("/visits/{visit_id}/approve")
-def approve(visit_id: int, staff: Staff = Depends(require("visit.approve")), db: Session = Depends(get_db)) -> VisitDetail:
+def approve(
+    visit_id: int, staff: Staff = Depends(require("visit.approve")), db: Session = Depends(get_db)
+) -> VisitDetail:
     return _done(db, desk.approve(db, staff, visit_id))
 
 
 @router.post("/visits/{visit_id}/reject")
-def reject(visit_id: int, body: ReasonIn, staff: Staff = Depends(require("visit.approve")),
-           db: Session = Depends(get_db)) -> VisitDetail:
+def reject(
+    visit_id: int, body: ReasonIn, staff: Staff = Depends(require("visit.approve")), db: Session = Depends(get_db)
+) -> VisitDetail:
     return _done(db, desk.reject(db, staff, visit_id, body.reason))
 
 
 @router.post("/visits/{visit_id}/approve-checkin")
-def approve_checkin(visit_id: int, body: EscortIn, staff: Staff = Depends(require("visit.approve", "visit.checkin")),
-                    db: Session = Depends(get_db)) -> VisitDetail:
+def approve_checkin(
+    visit_id: int,
+    body: EscortIn,
+    staff: Staff = Depends(require("visit.approve", "visit.checkin")),
+    db: Session = Depends(get_db),
+) -> VisitDetail:
     return _done(db, desk.approve_and_check_in(db, staff, visit_id, body.escort_staff_id))
 
 
 @router.post("/visits/{visit_id}/checkin")
-def checkin(visit_id: int, body: EscortIn, staff: Staff = Depends(require("visit.checkin")),
-            db: Session = Depends(get_db)) -> VisitDetail:
+def checkin(
+    visit_id: int, body: EscortIn, staff: Staff = Depends(require("visit.checkin")), db: Session = Depends(get_db)
+) -> VisitDetail:
     return _done(db, desk.check_in(db, staff, visit_id, body.escort_staff_id))
 
 
 @router.post("/attendance/{attendance_id}/checkout")
-def checkout(attendance_id: int, staff: Staff = Depends(require("visit.checkout")),
-             db: Session = Depends(get_db)) -> VisitDetail:
+def checkout(
+    attendance_id: int, staff: Staff = Depends(require("visit.checkout")), db: Session = Depends(get_db)
+) -> VisitDetail:
     return _done(db, desk.check_out(db, staff, attendance_id))
 
 
@@ -224,8 +258,15 @@ def list_attendance(state: Literal["inside", "left_today"], db: Session = Depend
         stmt = stmt.where(Attendance.checked_out_at >= start, Attendance.checked_out_at < start + timedelta(days=1))
         stmt = stmt.order_by(Attendance.checked_out_at.desc())
     return [
-        AttendanceRow(id=a.id, visit_id=v.id, ticket_code=v.ticket_code, visitor_name=p.name,
-                      company=c.name if c else None, checked_in_at=a.checked_in_at, checked_out_at=a.checked_out_at,
-                      escort=_ref(db, EscortStaff, a.escort_staff_id))
+        AttendanceRow(
+            id=a.id,
+            visit_id=v.id,
+            ticket_code=v.ticket_code,
+            visitor_name=p.name,
+            company=c.name if c else None,
+            checked_in_at=a.checked_in_at,
+            checked_out_at=a.checked_out_at,
+            escort=_ref(db, EscortStaff, a.escort_staff_id),
+        )
         for a, v, p, c in db.execute(stmt)
     ]

@@ -18,7 +18,9 @@ def _in(col: str, values: tuple[str, ...]) -> str:
 
 class Company(Timestamps, Base):
     __tablename__ = "company"
-    __table_args__ = (Index("ix_company_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),)
+    __table_args__ = (
+        Index("ix_company_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(255), unique=True)
@@ -28,8 +30,13 @@ class Visitor(Timestamps, Base):
     __tablename__ = "visitor"
     __table_args__ = (
         CheckConstraint(_in("id_type", ID_TYPES), name="ck_visitor_id_type"),
-        Index("uq_visitor_live_id", "id_type", "id_number", unique=True,
-              postgresql_where=text("id_number IS NOT NULL AND deleted_at IS NULL")),
+        Index(
+            "uq_visitor_live_id",
+            "id_type",
+            "id_number",
+            unique=True,
+            postgresql_where=text("id_number IS NOT NULL AND deleted_at IS NULL"),
+        ),
         Index("ix_visitor_id_number", "id_number"),
         Index("ix_visitor_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
     )

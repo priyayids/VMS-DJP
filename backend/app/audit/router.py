@@ -44,9 +44,13 @@ def list_audit(
         stmt = stmt.where(AuditEvent.action == action)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(AuditEvent.actor_name.ilike(like), AuditEvent.description.ilike(like),
-                              AuditEvent.entity_type.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                AuditEvent.actor_name.ilike(like),
+                AuditEvent.description.ilike(like),
+                AuditEvent.entity_type.ilike(like),
+            )
+        )
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(AuditEvent.at.desc(), AuditEvent.id.desc()).limit(page.limit).offset(page.offset))
     return Page(items=[AuditOut.model_validate(r, from_attributes=True) for r in rows], total=total)
-

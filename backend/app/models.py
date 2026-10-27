@@ -8,6 +8,21 @@ from app.users.models import AppUser
 from app.visitors.models import Company, Visitor, VisitorDocument
 from app.visits.models import Attendance, VisitDevice, VisitRequest
 
-__all__ = ["AuditEvent", "KioskDevice", "DeviceBrand", "DeviceType", "EscortStaff", "Floor", "VisitPurpose", "Role",
-           "RolePermission", "AppUser", "Company", "Visitor", "VisitorDocument", "Attendance", "VisitDevice",
-           "VisitRequest"]
+__all__ = [
+    "AuditEvent",
+    "KioskDevice",
+    "DeviceBrand",
+    "DeviceType",
+    "EscortStaff",
+    "Floor",
+    "VisitPurpose",
+    "Role",
+    "RolePermission",
+    "AppUser",
+    "Company",
+    "Visitor",
+    "VisitorDocument",
+    "Attendance",
+    "VisitDevice",
+    "VisitRequest",
+]

@@ -21,8 +21,13 @@ def test_login_ok_returns_permissions(client, db):
     body = r.json()
     assert body["access_token"]
     assert body["user"]["role_code"] == "SEKSI_PKL"
-    assert set(body["user"]["permissions"]) == {"visit.approve", "visit.checkin", "visit.checkout", "visitor.edit",
-                                                "report.export"}
+    assert set(body["user"]["permissions"]) == {
+        "visit.approve",
+        "visit.checkin",
+        "visit.checkout",
+        "visitor.edit",
+        "report.export",
+    }
     assert "password_hash" not in str(body)
 
 

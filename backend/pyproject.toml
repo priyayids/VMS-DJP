@@ -51,3 +51,7 @@ addopts = "-q"
 [tool.pyright]
 include = ["app"]
 pythonVersion = "3.12"
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency-injection idiom
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "app.rbac.deps.require"]

@@ -19,5 +19,15 @@ def record(
 ) -> None:
     """Adds an audit row to the caller's transaction, so it commits or rolls back with the change it describes."""
     actor = staff.name if staff else kiosk.name if kiosk else "system"
-    db.add(AuditEvent(actor_user_id=staff.id if staff else None, actor_name=actor, kiosk_id=kiosk.id if kiosk else None,
-                      action=action, entity_type=entity_type, entity_id=entity_id, detail=detail, ip=ip))
+    db.add(
+        AuditEvent(
+            actor_user_id=staff.id if staff else None,
+            actor_name=actor,
+            kiosk_id=kiosk.id if kiosk else None,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            detail=detail,
+            ip=ip,
+        )
+    )

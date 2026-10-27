@@ -73,8 +73,14 @@ _seq = iter(range(1, 10**9))
 
 def make_visitor(db, **kw) -> Visitor:
     n = next(_seq)
-    v = Visitor(id_type="KTP", id_number=f"{3174000000000000 + n}", name=f"VISITOR {n}",
-                phone="081234567890", email=f"v{n}@contoh.co.id", **kw)
+    v = Visitor(
+        id_type="KTP",
+        id_number=f"{3174000000000000 + n}",
+        name=f"VISITOR {n}",
+        phone="081234567890",
+        email=f"v{n}@contoh.co.id",
+        **kw,
+    )
     db.add(v)
     db.flush()
     return v
