@@ -7,6 +7,9 @@ import "@fontsource/poppins/600.css";
 import "@fontsource/poppins/700.css";
 import "./styles.css";
 import App from "./App";
+import { bootstrapKioskToken } from "./api/kiosk";
+
+bootstrapKioskToken();
 
 // Admin is a separate chunk so the kiosk never downloads backoffice code.
 const AdminApp = lazy(() => import("./admin/AdminApp"));
