@@ -2,6 +2,7 @@
 
 from app.audit.models import AuditEvent
 from app.kiosk.models import KioskDevice
+from app.legacy.models import LegacyAttendanceArchive
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.rbac.models import Role, RolePermission
 from app.users.models import AppUser

@@ -4,18 +4,22 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import Engine, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.cli import seed_defaults
 from app.core.db import Base
-from app.core.normalize import normalize_id_number, normalize_phone
+from app.audit.models import AuditEvent
+from app.core.normalize import normalize_id_number, normalize_phone, normalize_ticket
 from app.legacy import transform as t
+from app.legacy.models import LegacyAttendanceArchive
 from app.legacy.report import Report
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.rbac.models import Role
 from app.visitors.models import Visitor
 from app.visitors.router import resolve_company
 from app.visitors.validation import clean_id_number
+from app.visits.models import Attendance, VisitDevice, VisitRequest
 
 ROLES = {"Super Administrator": "SUPER_ADMIN", "Seksi PKL": "SEKSI_PKL", "Security": "SECURITY"}
 MASTERS = {  # legacy table -> (model, name column, description column)
@@ -37,6 +41,7 @@ class Ctx:
     masters: dict[str, tuple[dict[str, int], dict[int, int]]] = field(default_factory=dict)
     visitor_by_uuid: dict[str, int] = field(default_factory=dict)
     visitor_by_number: dict[str, int] = field(default_factory=dict)
+    visit_by_ticket: dict[str, int] = field(default_factory=dict)
 
     def rows(self, sql: str) -> list[Any]:
         with self.src.connect() as c:
@@ -139,7 +144,123 @@ def import_visitors(ctx: Ctx) -> None:
             ctx.visitor_by_number[number] = visitor.id
 
 
-STEPS = [import_users, import_masters, import_visitors]
+def import_visits(ctx: Ctx) -> None:
+    rows = ctx.rows("SELECT * FROM tbl_visit_request ORDER BY id")
+    ctx.report.source("tbl_visit_request", len(rows))
+    have = ctx.existing(VisitRequest)
+    ref = {k: ctx.masters[f"tbl_master_{k}"] for k in ("visit_purpose", "floor", "accompanying_staff")}
+    for r in rows:
+        visitor_id = ctx.visitor_by_uuid.get(r["visitor_uuid"])
+        if visitor_id is None:
+            ctx.report.outcome("tbl_visit_request", "rejected", r["id"], "missing_visitor")
+            continue
+        start = t.wib_date(r["start_date"])
+        end = t.wib_date(r["end_date"])
+        if start is None:
+            ctx.report.outcome("tbl_visit_request", "rejected", r["id"], "missing_start_date")
+            continue
+        if end is None or end < start:
+            end = start
+            ctx.report.note("tbl_visit_request", r["id"], "repaired_dates")
+        purpose = t.master_ref(r["visit_purpose"], *ref["visit_purpose"])
+        floor = t.master_ref(r["floor"], *ref["floor"])
+        if purpose is None or floor is None:
+            ctx.report.note("tbl_visit_request", r["id"], "missing_master")
+        seksi = t.match_person(r["seksi_pkl"], ctx.pkl_by_name)
+        if r["seksi_pkl"] and seksi is None:
+            ctx.report.note("tbl_visit_request", r["id"], "seksi_unmatched")
+        company_id = ctx.company(r["company"])  # may query: resolve before touching the (unflushed) visit
+        visit = have.get(r["id"]) or VisitRequest(legacy_id=r["id"])
+        visit.ticket_code = normalize_ticket(r["ticket_number"])
+        visit.visitor_id, visit.company_id = visitor_id, company_id
+        visit.purpose_id, visit.floor_id, visit.start_date, visit.end_date = purpose, floor, start, end
+        visit.details = (r["details"] or "").strip()
+        visit.document_number = (r["document_number"] or "").strip() or None
+        visit.status = t.status(r["status"])
+        visit.escort_staff_id = t.master_ref(r["accompanying_staff"], *ref["accompanying_staff"])
+        visit.seksi_pkl_user_id = seksi
+        visit.created_at = t.wib(r["created_at"]) or visit.created_at
+        ctx.db.add(visit)
+        ctx.db.flush()
+        ctx.db.query(VisitDevice).filter_by(visit_request_id=visit.id).delete()
+        ctx.db.add_all(VisitDevice(visit_request_id=visit.id, **d) for d in t.devices(r["daftar_perangkat"]))
+        ctx.visit_by_ticket[visit.ticket_code] = visit.id
+        ctx.report.outcome("tbl_visit_request", "imported")
+
+
+def import_attendance(ctx: Ctx) -> None:
+    rows = ctx.rows("SELECT * FROM tbl_visitor_check ORDER BY id")
+    ctx.report.source("tbl_visitor_check", len(rows))
+    staff = ctx.masters["tbl_master_accompanying_staff"]
+    linked: list[tuple[Any, int]] = []
+    archive: list[tuple[Any, str]] = []
+    for r in rows:
+        if not r["ticket_number"]:
+            archive.append((r, "no_ticket"))
+        elif (visit_id := ctx.visit_by_ticket.get(normalize_ticket(r["ticket_number"]))) is None:
+            archive.append((r, "orphan_ticket"))
+        elif r["check_in_time"] is None:
+            archive.append((r, "no_checkin"))
+        else:
+            linked.append((r, visit_id))
+
+    def open_after_repair(r: Any) -> bool:
+        return r["check_out_time"] is None or r["check_out_time"] < r["check_in_time"]
+
+    # The new model allows one open entry per visit: the newest stays, older open rows go to the archive.
+    newest_open: dict[int, int] = {}
+    for r, visit_id in linked:
+        if open_after_repair(r):
+            newest_open[visit_id] = max(newest_open.get(visit_id, 0), r["id"])
+    have = ctx.existing(Attendance)
+    for r, visit_id in linked:
+        if open_after_repair(r) and newest_open[visit_id] != r["id"]:
+            archive.append((r, "extra_open"))
+            continue
+        a = have.get(r["id"]) or Attendance(legacy_id=r["id"])
+        ctx.db.add(a)
+        a.visit_request_id, a.checked_in_at = visit_id, t.wib(r["check_in_time"])
+        a.checked_out_at = t.wib(r["check_out_time"])
+        if r["check_out_time"] is not None and r["check_out_time"] < r["check_in_time"]:
+            a.checked_out_at = None
+            ctx.report.note("tbl_visitor_check", r["id"], "repaired_checkout")
+        a.escort_staff_id = t.master_ref(r["accompanying_staff"], *staff)
+        ctx.report.outcome("tbl_visitor_check", "imported")
+    ctx.db.flush()
+
+    kept = {a.legacy_id: a for a in ctx.db.query(LegacyAttendanceArchive)}
+    for r, reason in archive:
+        ref = r["visitor_uuid"]
+        visitor_id = ctx.visitor_by_uuid.get(ref) or ctx.visitor_by_number.get(normalize_id_number("KTP", ref or ""))
+        row = kept.get(r["id"]) or LegacyAttendanceArchive(legacy_id=r["id"])
+        ctx.db.add(row)
+        row.visitor_id, row.visitor_ref, row.ticket = visitor_id, ref, r["ticket_number"]
+        row.company, row.purpose, row.escort = r["company"], r["visit_purpose"], r["accompanying_staff"]
+        row.checked_in_at, row.checked_out_at, row.reason = t.wib(r["check_in_time"]), t.wib(r["check_out_time"]), reason
+        ctx.report.outcome("tbl_visitor_check", "archived", r["id"], reason)
+    ctx.db.flush()
+
+
+def import_audit(ctx: Ctx) -> None:
+    rows = ctx.rows("SELECT * FROM tbl_user_log ORDER BY id")
+    ctx.report.source("tbl_user_log", len(rows))
+    values = [
+        {
+            "legacy_id": r["id"], "at": t.wib(r["timestamps"] or r["created_at"]),
+            "actor_user_id": ctx.users_by_username.get((r["username"] or "").lower()),
+            "actor_name": (r["username"] or "unknown")[:150], "action": (r["activity"] or "UNKNOWN")[:30],
+            "entity_type": f"legacy:{r['environment'] or 'unknown'}"[:50], "description": r["description"],
+        }
+        for r in rows
+    ]
+    # Insert-only: audit history is never rewritten, not even by a rerun of the import.
+    for i in range(0, len(values), 1000):
+        ctx.db.execute(insert(AuditEvent).values(values[i : i + 1000]).on_conflict_do_nothing(index_elements=["legacy_id"]))
+    for _ in rows:
+        ctx.report.outcome("tbl_user_log", "imported")
+
+
+STEPS = [import_users, import_masters, import_visitors, import_visits, import_attendance, import_audit]
 
 
 def import_all(src: Engine, db: Session, report: Report) -> Ctx:
