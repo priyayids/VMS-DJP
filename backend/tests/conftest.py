@@ -101,3 +101,39 @@ def make_visit(db, **kw) -> VisitRequest:
     db.add(v)
     db.flush()
     return v
+
+
+def client_for(app, db) -> TestClient:
+    app.dependency_overrides[get_db] = lambda: db
+    return TestClient(app)
+
+
+def make_user(db, role_code: str = "SUPER_ADMIN", active: bool = True, password: str = "secret-pass", **kw):
+    from app.auth.security import hash_password
+    from app.cli import seed_defaults
+    from app.rbac.models import Role
+    from app.users.models import AppUser
+
+    seed_defaults(db)
+    role = db.query(Role).filter_by(code=role_code).one()
+    n = next(_seq)
+    kw.setdefault("username", f"user{n}")
+    u = AppUser(name=f"User {n}", password_hash=hash_password(password), role_id=role.id, active=active, **kw)
+    db.add(u)
+    db.flush()
+    return u
+
+
+def auth_header(user) -> dict:
+    from app.auth.security import issue_token
+
+    return {"Authorization": f"Bearer {issue_token(user.id)}"}
+
+
+def make_kiosk(db, name: str = "Kiosk Lobi") -> tuple:
+    """Returns (KioskDevice, raw token)."""
+    from app.cli import create_kiosk
+    from app.kiosk.models import KioskDevice
+
+    token = create_kiosk(db, name)
+    return db.query(KioskDevice).order_by(KioskDevice.id.desc()).first(), token
