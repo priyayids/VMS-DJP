@@ -73,7 +73,7 @@ def update_role(role_id: int, body: RoleIn, staff: Staff = Depends(require("role
         raise HTTPException(404, "not_found")
     new = set(body.permissions)
     # Without these the system role could remove the last way to manage users and roles: a permanent lockout.
-    if role.is_system and not LOCKED_PERMISSIONS <= new:
+    if role.is_system and not new >= LOCKED_PERMISSIONS:
         raise HTTPException(409, "system_role_locked")
     old = {p for (p,) in db.query(RolePermission.permission_code).filter_by(role_id=role.id)}
     db.query(RolePermission).filter(RolePermission.role_id == role.id,
