@@ -68,3 +68,14 @@ def current_kiosk(x_kiosk_token: str | None = Header(default=None), db: Session 
     device.last_seen_at = clock.now()
     db.flush()
     return Kiosk(device.id, device.name)
+
+
+def kiosk_or_staff(
+    x_kiosk_token: str | None = Header(default=None),
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> Kiosk | Staff:
+    """For read-only lookups used both by the kiosk and the desk."""
+    if x_kiosk_token:
+        return current_kiosk(x_kiosk_token, db)
+    return current_staff(creds, db)
