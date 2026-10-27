@@ -1,121 +1,107 @@
-import { useMemo, useState } from "react";
-import { Eye, EyeOff, Pencil, UserPlus } from "lucide-react";
-import { actions, maskId, masterLabel, uid, useDb, type Visitor } from "../../prototype/store";
-import type { IdType } from "../../types";
+import { useState } from "react";
+import { Eye, IdCard, Pencil } from "lucide-react";
+import * as api from "../../api/admin";
+import { errorMessage } from "../../api/errors";
+import type { IdType, VisitorOut } from "../../api/types";
 import { useAuth } from "../AdminApp";
+import { useBlobUrl } from "../blob";
+import { useLoad } from "../useLoad";
 import { Avatar, Badge, Button, Card, Drawer, Field, fmtDate, fmtRange, KV, PageHeader, SearchInput, StatusBadge, Table, useToast } from "../ui";
 
 const ID_LABEL: Record<IdType, string> = { KTP: "KTP", SIM: "SIM", NIP: "NIP", PASPOR: "Paspor", LAINNYA: "Lainnya" };
 
-function validate(v: Visitor) {
-  const e: Record<string, string> = {};
-  if (v.name.trim().length < 3) e.name = "Minimal 3 huruf";
-  const n = v.idNumber.trim();
-  if (v.idType === "KTP" && !/^\d{16}$/.test(n)) e.idNumber = "NIK harus 16 digit";
-  if (v.idType === "SIM" && !/^\d{14,16}$/.test(n)) e.idNumber = "Nomor SIM 14–16 digit";
-  if (v.idType === "PASPOR" && !/^[A-Z0-9]{6,9}$/i.test(n)) e.idNumber = "Nomor paspor 6–9 huruf/angka";
-  if (!/^08\d{7,12}$/.test(v.phone.replace(/\D/g, "").replace(/^62/, "0"))) e.phone = "Contoh: 0812 3456 7890";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) e.email = "Format email belum benar";
-  if (!v.company.trim()) e.company = "Wajib diisi";
-  return e;
-}
-
 export function Visitors() {
-  const db = useDb();
   const [q, setQ] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Visitor | null>(null);
-
-  const stats = useMemo(() => {
-    const m = new Map<string, { n: number; last: string }>();
-    db.requests.forEach((r) => {
-      const s = m.get(r.visitorId) ?? { n: 0, last: "" };
-      m.set(r.visitorId, { n: s.n + 1, last: r.startDate > s.last ? r.startDate : s.last });
-    });
-    return m;
-  }, [db.requests]);
-
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return db.visitors
-      .filter((v) => !s || [v.name, v.company, v.email, v.idNumber].some((x) => x.toLowerCase().includes(s)))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [db.visitors, q]);
-
-  const blank = (): Visitor => ({ id: uid(), idType: "KTP", idNumber: "", name: "", phone: "", email: "", company: "", photo: null, createdAt: new Date().toISOString() });
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [editing, setEditing] = useState<VisitorOut | null>(null);
+  // shortcut: shows the 200 most recent matches; search (name, company, exact ID number) narrows it down
+  const { data, error, reload } = useLoad(() => api.visitors({ q, limit: 200 }), [q]);
 
   return (
     <>
-      <PageHeader
-        title="Pengunjung"
-        sub="Data orang yang pernah mendaftar. Nomor identitas disamarkan di daftar."
-        actions={<Button kind="navy" icon={<UserPlus size={18} />} onClick={() => setEditing(blank())}>Tambah pengunjung</Button>}
-      />
+      <PageHeader title="Pengunjung" sub="Data orang yang pernah mendaftar. Nomor identitas disamarkan." />
       <Card pad={false}>
         <div className="a-toolbar">
-          <span className="a-muted">{rows.length} pengunjung</span>
-          <SearchInput value={q} onChange={setQ} placeholder="Cari nama, instansi, email, nomor identitas…" />
+          <span className="a-muted">{data ? `${data.total} pengunjung` : ""}</span>
+          <SearchInput value={q} onChange={setQ} placeholder="Cari nama, instansi, atau nomor identitas lengkap…" />
         </div>
+        {error && <p className="a-error block">{error}</p>}
         <Table
-          rows={rows}
+          rows={data?.items ?? []}
           onRowClick={(v) => setOpenId(v.id)}
           selectedId={openId}
           columns={[
-            { key: "n", header: "Nama", render: (v) => <div className="a-person"><Avatar name={v.name} photo={v.photo} size={36} /><div><b>{v.name}</b><span>{v.email}</span></div></div> },
-            { key: "i", header: "Identitas", render: (v) => <span className="a-row tight"><Badge tone="blue">{ID_LABEL[v.idType]}</Badge><code className="a-mono">{maskId(v.idNumber)}</code></span> },
-            { key: "c", header: "Instansi", render: (v) => v.company },
-            { key: "p", header: "No. HP", render: (v) => v.phone },
-            { key: "k", header: "Kunjungan", align: "right", width: 110, render: (v) => stats.get(v.id)?.n ?? 0 },
-            { key: "l", header: "Terakhir", width: 140, render: (v) => (stats.get(v.id)?.last ? fmtDate(stats.get(v.id)!.last) : "–") },
+            { key: "n", header: "Nama", render: (v) => <div className="a-person"><Avatar name={v.name} size={36} /><div><b>{v.name}</b><span>{v.email ?? "–"}</span></div></div> },
+            { key: "i", header: "Identitas", render: (v) => (
+              <span className="a-row tight"><Badge tone="blue">{ID_LABEL[v.id_type]}</Badge><code className="a-mono">{v.id_number_masked}</code>
+                {v.needs_review && <Badge tone="yellow">tinjau</Badge>}</span>
+            ) },
+            { key: "c", header: "Instansi", render: (v) => v.company?.name ?? "–" },
+            { key: "p", header: "No. HP", render: (v) => v.phone ?? "–" },
+            { key: "k", header: "Kunjungan", align: "right", width: 110, render: (v) => v.visit_count },
+            { key: "l", header: "Terakhir", width: 140, render: (v) => (v.last_visit_at ? fmtDate(v.last_visit_at) : "–") },
           ]}
         />
       </Card>
-
       {openId && <VisitorDrawer key={openId} id={openId} onClose={() => setOpenId(null)} onEdit={(v) => { setOpenId(null); setEditing(v); }} />}
-      {editing && <VisitorForm key={editing.id} initial={editing} onClose={() => setEditing(null)} />}
+      {editing && <VisitorForm key={editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </>
   );
 }
 
-function VisitorDrawer({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: (v: Visitor) => void }) {
-  const db = useDb();
-  const [reveal, setReveal] = useState(false);
-  const v = db.visitors.find((x) => x.id === id)!;
-  const reqs = db.requests.filter((r) => r.visitorId === id).sort((a, b) => b.startDate.localeCompare(a.startDate));
-  const visits = db.attendance.filter((a) => reqs.some((r) => r.id === a.requestId)).length;
+function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (v: VisitorOut) => void }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const { data: v } = useLoad(() => api.visitorDetail(id), [id]);
+  const { data: docs } = useLoad(() => api.documents(id), [id]);
+  const [nik, setNik] = useState<string | null>(null);
+  const [showCard, setShowCard] = useState(false);
+  const face = docs?.find((d) => d.kind === "FACE_PHOTO");
+  const card = docs?.find((d) => d.kind === "ID_CARD");
+  const faceUrl = useBlobUrl(face ? api.documentPath(face.id) : null);
+  const cardUrl = useBlobUrl(card && showCard ? api.documentPath(card.id) : null);
+  if (!v) return null;
+
+  const reveal = async () => {
+    try {
+      setNik((await api.revealIdNumber(id)).id_number);
+    } catch (e) {
+      toast(errorMessage(e), "err");
+    }
+  };
 
   return (
-    <Drawer
-      open
-      onClose={onClose}
-      title={v.name}
-      sub={v.company}
-      footer={<Button kind="navy" icon={<Pencil size={16} />} onClick={() => onEdit(v)}>Ubah data</Button>}
-    >
+    <Drawer open onClose={onClose} title={v.name} sub={v.company?.name}
+      footer={can("visitor.edit") ? <Button kind="navy" icon={<Pencil size={16} />} onClick={() => onEdit(v)}>Ubah data</Button> : <Button onClick={onClose}>Tutup</Button>}>
       <div className="a-visitor-head">
-        <Avatar name={v.name} photo={v.photo} size={96} />
+        <Avatar name={v.name} photo={faceUrl} size={96} />
         <div className="a-stats-inline compact">
-          <div><b>{reqs.length}</b><span>Pendaftaran</span></div>
-          <div><b>{visits}</b><span>Kali masuk</span></div>
+          <div><b>{v.visit_count}</b><span>Pendaftaran</span></div>
         </div>
       </div>
       <Card>
-        <KV k={ID_LABEL[v.idType]}>
+        <KV k={ID_LABEL[v.id_type]}>
           <span className="a-row tight">
-            <code className="a-mono">{reveal ? v.idNumber : maskId(v.idNumber)}</code>
-            <button className="a-link" onClick={() => setReveal(!reveal)}>{reveal ? <><EyeOff size={14} /> Sembunyikan</> : <><Eye size={14} /> Tampilkan</>}</button>
+            <code className="a-mono">{nik ?? v.id_number_masked}</code>
+            {can("visitor.view_id") && !nik && <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>}
           </span>
         </KV>
         <KV k="No. HP">{v.phone}</KV>
         <KV k="Email">{v.email}</KV>
-        <KV k="Terdaftar sejak">{fmtDate(v.createdAt)}</KV>
+        {v.needs_review && <KV k="Catatan">Nomor identitas perlu ditinjau (data lama tidak lengkap/tidak sesuai format)</KV>}
       </Card>
+      {card && can("visitor.view_id") && (
+        <Card title={<span className="a-row tight"><IdCard size={18} /> Kartu identitas terakhir</span>}>
+          {cardUrl ? <img className="a-idcard-img" src={cardUrl} alt="Kartu identitas" />
+            : <Button small icon={<Eye size={16} />} onClick={() => setShowCard(true)}>Lihat (tercatat di log)</Button>}
+        </Card>
+      )}
       <Card title="Riwayat pendaftaran" pad={false}>
         <ul className="a-list">
-          {reqs.map((r) => (
+          {v.visits.map((r) => (
             <li key={r.id} className="static">
-              <code className="a-ticket">{r.ticket}</code>
-              <div><b>{masterLabel(db.masters.purposes, r.purposeId)}</b><span>{fmtRange(r.startDate, r.endDate)} · {masterLabel(db.masters.floors, r.floorId)}</span></div>
+              <code className="a-ticket">{r.ticket_code}</code>
+              <div><b>{fmtRange(r.start_date, r.end_date)}</b></div>
               <StatusBadge status={r.status} />
             </li>
           ))}
@@ -125,45 +111,52 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: string; onClose: () => voi
   );
 }
 
-function VisitorForm({ initial, onClose }: { initial: Visitor; onClose: () => void }) {
-  const db = useDb();
-  const { user } = useAuth();
+function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const [v, setV] = useState(initial);
-  const [tried, setTried] = useState(false);
-  const isNew = !db.visitors.some((x) => x.id === initial.id);
-  const errors = tried ? validate(v) : {};
-  const set = (p: Partial<Visitor>) => setV({ ...v, ...p });
+  const [f, setF] = useState({ name: initial.name, phone: initial.phone ?? "", email: initial.email ?? "", company: initial.company?.name ?? "" });
+  const [changeId, setChangeId] = useState(false);
+  const [idType, setIdType] = useState<IdType>(initial.id_type);
+  const [idNumber, setIdNumber] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
 
-  const save = () => {
-    setTried(true);
-    const e = validate(v);
-    const dup = db.visitors.find((x) => x.id !== v.id && x.idType === v.idType && x.idNumber === v.idNumber.trim());
-    if (dup) return toast(`Nomor identitas sudah terdaftar atas nama ${dup.name}`, "err");
-    if (Object.keys(e).length) return;
-    actions.saveVisitor({ ...v, idNumber: v.idNumber.trim(), name: v.name.trim().toUpperCase() }, user.name);
-    toast(isNew ? "Pengunjung ditambahkan" : "Perubahan disimpan");
-    onClose();
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.editVisitor(initial.id, {
+        name: f.name.trim().toUpperCase(), phone: f.phone, email: f.email, company_name: f.company,
+        ...(changeId ? { id_type: idType, id_number: idNumber } : {}),
+      });
+      toast("Perubahan disimpan");
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast(errorMessage(e), "err");
+      setBusy(false);
+    }
   };
 
   return (
-    <Drawer
-      open
-      onClose={onClose}
-      title={isNew ? "Tambah pengunjung" : "Ubah data pengunjung"}
-      footer={<><Button onClick={onClose}>Batal</Button><Button kind="primary" onClick={save}>Simpan</Button></>}
-    >
+    <Drawer open onClose={onClose} title="Ubah data pengunjung"
+      footer={<><Button onClick={onClose}>Batal</Button><Button kind="primary" disabled={busy} onClick={save}>Simpan</Button></>}>
       <div className="a-form">
-        <Field label="Jenis identitas">
-          <select className="a-input" value={v.idType} onChange={(e) => set({ idType: e.target.value as IdType })}>
-            <option value="KTP">KTP</option><option value="SIM">SIM</option><option value="PASPOR">Paspor</option>
-          </select>
-        </Field>
-        <Field label="Nomor identitas" error={errors.idNumber}><input className="a-input a-mono" value={v.idNumber} onChange={(e) => set({ idNumber: e.target.value })} /></Field>
-        <Field label="Nama lengkap" error={errors.name}><input className="a-input" value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-        <Field label="Instansi / perusahaan" error={errors.company}><input className="a-input" value={v.company} onChange={(e) => set({ company: e.target.value })} /></Field>
-        <Field label="No. HP" error={errors.phone}><input className="a-input" value={v.phone} inputMode="tel" onChange={(e) => set({ phone: e.target.value })} /></Field>
-        <Field label="Email" error={errors.email}><input className="a-input" type="email" value={v.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+        <Field label="Nama lengkap"><input className="a-input" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <Field label="Instansi / perusahaan"><input className="a-input" value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field>
+        <Field label="No. HP"><input className="a-input" value={f.phone} inputMode="tel" onChange={(e) => set({ phone: e.target.value })} /></Field>
+        <Field label="Email"><input className="a-input" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+        {changeId ? (
+          <>
+            <Field label="Jenis identitas">
+              <select className="a-input" value={idType} onChange={(e) => setIdType(e.target.value as IdType)}>
+                {Object.entries(ID_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Field>
+            <Field label="Nomor identitas baru"><input className="a-input a-mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} /></Field>
+          </>
+        ) : (
+          <button className="a-link" onClick={() => setChangeId(true)}>Ganti nomor identitas</button>
+        )}
       </div>
     </Drawer>
   );

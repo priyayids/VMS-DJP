@@ -1,223 +1,228 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { Check, Eye, EyeOff, FileText, IdCard, Laptop, X } from "lucide-react";
-import { actions, maskId, masterLabel, useDb, type RequestStatus, type VisitRequest } from "../../prototype/store";
+import { Check, Eye, FileText, IdCard, Laptop, LogIn, X } from "lucide-react";
+import * as api from "../../api/admin";
+import { errorMessage } from "../../api/errors";
+import type { Status, VisitDetail } from "../../api/types";
 import { useAuth } from "../AdminApp";
+import { openPdf, useBlobUrl } from "../blob";
+import { useLoad } from "../useLoad";
 import {
   Avatar, Badge, Button, Card, Drawer, Field, fmtAgo, fmtDateTime, fmtRange, KV, Modal, PageHeader, SearchInput, StatusBadge, Table, Tabs, useToast,
 } from "../ui";
 
-type Tab = RequestStatus | "ALL";
+type Tab = Status | "ALL";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "PENDING", label: "Menunggu" }, { id: "APPROVED", label: "Disetujui" }, { id: "REJECTED", label: "Ditolak" }, { id: "ALL", label: "Semua" },
+];
 
 export function Requests() {
-  const db = useDb();
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState<Tab>("NEW");
+  const [tab, setTab] = useState<Tab>("PENDING");
   const [q, setQ] = useState("");
-  const openId = params.get("id");
-
-  const visitorOf = (r: VisitRequest) => db.visitors.find((v) => v.id === r.visitorId)!;
-  const counts = useMemo(() => {
-    const c = { NEW: 0, APPROVED: 0, REJECTED: 0, ALL: db.requests.length };
-    db.requests.forEach((r) => c[r.status]++);
-    return c;
-  }, [db.requests]);
-
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return db.requests
-      .filter((r) => tab === "ALL" || r.status === tab)
-      .filter((r) => {
-        if (!s) return true;
-        const v = visitorOf(r);
-        return [r.ticket, v.name, r.company].some((x) => x.toLowerCase().includes(s));
-      })
-      // Queue: oldest pending first so nothing waits forever; other tabs newest first.
-      .sort((a, b) => (tab === "NEW" ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt)));
-  }, [db, tab, q]);
-
-  const open = (id: string | null) => setParams(id ? { id } : {}, { replace: true });
+  const openId = params.get("id") ? Number(params.get("id")) : null;
+  // shortcut: lists show the first 200 matches (search narrows them); add server paging if one tab outgrows that
+  const { data, error, reload } = useLoad(() => api.visits({ status: tab === "ALL" ? undefined : tab, q, limit: 200 }), [tab, q]);
+  const { data: counts, reload: recount } = useLoad(async () => {
+    const totals = await Promise.all(TABS.map((t) => api.visits({ status: t.id === "ALL" ? undefined : t.id, limit: 1 })));
+    return Object.fromEntries(TABS.map((t, i) => [t.id, totals[i].total])) as Record<Tab, number>;
+  });
+  const open = (id: number | null) => setParams(id ? { id: String(id) } : {}, { replace: true });
 
   return (
     <>
       <PageHeader title="Persetujuan Kunjungan" sub="Tinjau pendaftaran dari kiosk sebelum pengunjung dapat check-in." />
       <Card pad={false}>
         <div className="a-toolbar">
-          <Tabs<Tab>
-            value={tab}
-            onChange={setTab}
-            items={[
-              { id: "NEW", label: "Menunggu", count: counts.NEW },
-              { id: "APPROVED", label: "Disetujui", count: counts.APPROVED },
-              { id: "REJECTED", label: "Ditolak", count: counts.REJECTED },
-              { id: "ALL", label: "Semua", count: counts.ALL },
-            ]}
-          />
+          <Tabs<Tab> value={tab} onChange={setTab} items={TABS.map((t) => ({ ...t, count: counts?.[t.id] }))} />
           <SearchInput value={q} onChange={setQ} placeholder="Cari tiket, nama, instansi…" />
         </div>
+        {error && <p className="a-error block">{error}</p>}
         <Table
-          rows={rows}
+          rows={data?.items ?? []}
           selectedId={openId}
           onRowClick={(r) => open(r.id)}
-          empty={tab === "NEW" ? "Tidak ada pendaftaran yang menunggu. 🎉" : "Tidak ada data"}
+          empty={tab === "PENDING" ? "Tidak ada pendaftaran yang menunggu. 🎉" : "Tidak ada data"}
           columns={[
-            { key: "t", header: "Tiket", width: 130, render: (r) => <code className="a-ticket">{r.ticket}</code> },
+            { key: "t", header: "Tiket", width: 130, render: (r) => <code className="a-ticket">{r.ticket_code}</code> },
             {
-              key: "v", header: "Pengunjung", render: (r) => {
-                const v = visitorOf(r);
-                return (
-                  <div className="a-person">
-                    <Avatar name={v.name} photo={v.photo} size={36} />
-                    <div><b>{v.name}</b><span>{r.company}</span></div>
-                  </div>
-                );
-              },
-            },
-            { key: "p", header: "Keperluan", render: (r) => masterLabel(db.masters.purposes, r.purposeId) },
-            {
-              key: "f", header: "Lantai", render: (r) => (
-                <span className="a-row tight">
-                  {masterLabel(db.masters.floors, r.floorId)}
-                  {r.devices && <span title="Membawa perangkat" className="a-ico-flag"><Laptop size={15} /></span>}
-                </span>
+              key: "v", header: "Pengunjung", render: (r) => (
+                <div className="a-person">
+                  <Avatar name={r.visitor.name} size={36} />
+                  <div><b>{r.visitor.name}</b><span>{r.company?.name ?? "–"}</span></div>
+                </div>
               ),
             },
-            { key: "d", header: "Tanggal kunjungan", render: (r) => fmtRange(r.startDate, r.endDate) },
+            { key: "p", header: "Keperluan", render: (r) => r.purpose?.name ?? "–" },
+            { key: "f", header: "Lantai", render: (r) => r.floor?.name ?? "–" },
+            { key: "d", header: "Tanggal kunjungan", render: (r) => fmtRange(r.start_date, r.end_date) },
             { key: "s", header: "Status", width: 130, render: (r) => <StatusBadge status={r.status} /> },
-            { key: "c", header: "Didaftarkan", width: 130, render: (r) => <span className="a-muted">{fmtAgo(r.createdAt)}</span> },
+            { key: "c", header: "Didaftarkan", width: 130, render: (r) => <span className="a-muted">{fmtAgo(r.created_at)}</span> },
           ]}
         />
       </Card>
-      {/* keyed so "Tampilkan NIK" and the reject draft never carry over to another request */}
-      <RequestDrawer key={openId} id={openId} onClose={() => open(null)} />
+      {/* keyed so a revealed NIK or a reject draft never carries over to another request */}
+      {openId && <RequestDrawer key={openId} id={openId} onClose={() => open(null)} onChanged={() => { reload(); recount(); }} />}
     </>
   );
 }
 
-export function RequestDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const db = useDb();
-  const { user } = useAuth();
+export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
+  const { can } = useAuth();
   const toast = useToast();
-  const [revealId, setRevealId] = useState(false);
+  const { data: r, error } = useLoad(() => api.visit(id), [id]);
+  const { data: person } = useLoad(async () => (r ? api.visitorDetail(r.visitor.id) : null), [r?.visitor.id]);
+  const { data: docs } = useLoad(async () => (r ? api.documents(r.visitor.id) : []), [r?.visitor.id]);
+  const { data: escorts } = useLoad(() => api.masters("escort-staff"));
+  const [nik, setNik] = useState<string | null>(null);
+  const [showCard, setShowCard] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [escort, setEscort] = useState("");
   const [reason, setReason] = useState("");
-  const [reasonErr, setReasonErr] = useState("");
+  const [formErr, setFormErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const r = db.requests.find((x) => x.id === id);
+  const face = docs?.find((d) => d.kind === "FACE_PHOTO" && d.visit_request_id === id) ?? docs?.find((d) => d.kind === "FACE_PHOTO");
+  const card = docs?.find((d) => d.kind === "ID_CARD" && d.visit_request_id === id) ?? docs?.find((d) => d.kind === "ID_CARD");
+  const faceUrl = useBlobUrl(face ? api.documentPath(face.id) : null);
+  const cardUrl = useBlobUrl(card && showCard ? api.documentPath(card.id) : null); // loading it is the audited view
+
+  if (error) return <Drawer open onClose={onClose} title="Kunjungan"><p className="a-error block">{error}</p></Drawer>;
   if (!r) return null;
-  const v = db.visitors.find((x) => x.id === r.visitorId)!;
-  const history = db.requests.filter((x) => x.visitorId === v.id && x.id !== r.id).length;
-  const staffName = masterLabel(db.masters.staff, r.staffId);
 
-  const approve = () => {
-    actions.decide(r.id, true, user.name);
-    toast(`Kunjungan ${r.ticket} disetujui`);
-    onClose();
+  const act = async (fn: () => Promise<VisitDetail>, msg: string, tone?: "err") => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      toast(msg, tone);
+      onChanged();
+      onClose();
+    } catch (e) {
+      toast(errorMessage(e), "err");
+      setBusy(false);
+    }
   };
   const reject = () => {
-    if (reason.trim().length < 5) return setReasonErr("Tuliskan alasan (min. 5 karakter) agar pengunjung dapat diberi penjelasan.");
-    actions.decide(r.id, false, user.name, reason.trim());
-    toast(`Kunjungan ${r.ticket} ditolak`, "err");
-    setRejecting(false);
-    setReason("");
-    onClose();
+    if (reason.trim().length < 5) return setFormErr("Tuliskan alasan (min. 5 karakter) agar pengunjung dapat diberi penjelasan.");
+    act(() => api.reject(r.id, reason.trim()), `Kunjungan ${r.ticket_code} ditolak`, "err");
+  };
+  const approveCheckIn = () => {
+    if (!escort) return setFormErr("Pilih staf pendamping.");
+    act(() => api.approveCheckIn(r.id, Number(escort)), `${r.visitor.name} disetujui & check-in`);
+  };
+  const reveal = async () => {
+    try {
+      setNik((await api.revealIdNumber(r.visitor.id)).id_number);
+    } catch (e) {
+      toast(errorMessage(e), "err");
+    }
   };
 
   return (
     <>
       <Drawer
-        open
-        wide
-        onClose={onClose}
-        title={<span className="a-row tight">Tiket <code className="a-ticket lg">{r.ticket}</code></span>}
-        sub={<span className="a-row tight"><StatusBadge status={r.status} /> <span className="a-muted">didaftarkan {fmtDateTime(r.createdAt)}</span></span>}
+        open wide onClose={onClose}
+        title={<span className="a-row tight">Tiket <code className="a-ticket lg">{r.ticket_code}</code></span>}
+        sub={<span className="a-row tight"><StatusBadge status={r.status} /> <span className="a-muted">didaftarkan {fmtDateTime(r.created_at)}</span></span>}
         footer={
-          r.status === "NEW" ? (
+          r.status === "PENDING" && can("visit.approve") ? (
             <>
-              <Button kind="danger" icon={<X size={18} />} onClick={() => setRejecting(true)}>Tolak</Button>
-              <Button kind="primary" icon={<Check size={18} />} onClick={approve}>Setujui kunjungan</Button>
+              <Button kind="danger" icon={<X size={18} />} disabled={busy} onClick={() => { setFormErr(""); setRejecting(true); }}>Tolak</Button>
+              <Button icon={<Check size={18} />} disabled={busy} onClick={() => act(() => api.approve(r.id), `Kunjungan ${r.ticket_code} disetujui`)}>Setujui</Button>
+              {can("visit.checkin") && (
+                <Button kind="primary" icon={<LogIn size={18} />} disabled={busy} onClick={() => { setFormErr(""); setEscort(r.escort ? String(r.escort.id) : ""); setCheckingIn(true); }}>
+                  Setujui &amp; Check-in
+                </Button>
+              )}
             </>
-          ) : (
-            <Button onClick={onClose}>Tutup</Button>
-          )
+          ) : <Button onClick={onClose}>Tutup</Button>
         }
       >
         <div className="a-visitor-head">
-          <Avatar name={v.name} photo={v.photo} size={96} />
+          <Avatar name={r.visitor.name} photo={faceUrl} size={96} />
           <div>
-            <h3>{v.name}</h3>
-            <p>{r.company}</p>
+            <h3>{r.visitor.name}</h3>
+            <p>{r.company?.name ?? "–"}</p>
             <div className="a-row tight">
-              <Badge tone="blue">{v.idType === "PASPOR" ? "Paspor" : v.idType}</Badge>
-              <code className="a-mono">{revealId ? v.idNumber : maskId(v.idNumber)}</code>
-              <button className="a-link" onClick={() => setRevealId(!revealId)}>
-                {revealId ? <><EyeOff size={14} /> Sembunyikan</> : <><Eye size={14} /> Tampilkan</>}
-              </button>
+              <Badge tone="blue">{r.visitor.id_type === "PASPOR" ? "Paspor" : r.visitor.id_type}</Badge>
+              <code className="a-mono">{nik ?? r.visitor.id_number_masked}</code>
+              {can("visitor.view_id") && !nik && (
+                <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>
+              )}
             </div>
-            {history > 0 && <span className="a-muted small">{history} kunjungan sebelumnya</span>}
+            {person && person.visit_count > 1 && <span className="a-muted small">{person.visit_count - 1} kunjungan sebelumnya</span>}
+            {person?.needs_review && <Badge tone="yellow">Data perlu ditinjau</Badge>}
           </div>
         </div>
 
-        {r.status !== "NEW" && (
+        {r.status !== "PENDING" && r.decided_by && (
           <div className={`a-decision ${r.status === "APPROVED" ? "ok" : "no"}`}>
-            {r.status === "APPROVED" ? "Disetujui" : "Ditolak"} oleh <b>{r.decidedBy}</b> · {r.decidedAt && fmtDateTime(r.decidedAt)}
-            {r.rejectReason && <p>Alasan: {r.rejectReason}</p>}
+            {r.status === "APPROVED" ? "Disetujui" : "Ditolak"} oleh <b>{r.decided_by.name}</b> · {r.decided_at && fmtDateTime(r.decided_at)}
+            {r.reject_reason && <p>Alasan: {r.reject_reason}</p>}
           </div>
         )}
 
         <div className="a-grid2">
           <Card title="Kunjungan">
-            <KV k="Keperluan">{masterLabel(db.masters.purposes, r.purposeId)}</KV>
-            <KV k="Lantai">{masterLabel(db.masters.floors, r.floorId)}</KV>
-            <KV k="Tanggal">{fmtRange(r.startDate, r.endDate)}</KV>
+            <KV k="Keperluan">{r.purpose?.name}</KV>
+            <KV k="Lantai">{r.floor?.name}</KV>
+            <KV k="Tanggal">{fmtRange(r.start_date, r.end_date)}</KV>
             <KV k="Detail">{r.details}</KV>
-            <KV k="No. dokumen">{r.docNumber}</KV>
+            <KV k="No. dokumen">{r.document_number}</KV>
+            <KV k="Cara input">{r.entry_mode === "MANUAL" ? "Diketik manual (foto kartu)" : r.entry_mode === "CAMERA" ? "Foto kamera" : r.entry_mode === "SCAN" ? "Pemindai" : "–"}</KV>
           </Card>
           <Card title="Kontak">
-            <KV k="No. HP">{v.phone}</KV>
-            <KV k="Email">{v.email}</KV>
+            <KV k="No. HP">{person?.phone}</KV>
+            <KV k="Email">{person?.email}</KV>
           </Card>
         </div>
 
         <Card title={<span className="a-row tight"><IdCard size={18} /> Kartu identitas</span>}>
-          <div className="a-idcard-ph">
-            <IdCard size={40} strokeWidth={1.3} />
-            <span>Gambar hasil pindai ditampilkan di sini (akses tercatat di log)</span>
-          </div>
+          {!card ? <p className="a-muted">Tidak ada gambar kartu.</p>
+            : !can("visitor.view_id") ? <p className="a-muted">Anda tidak memiliki izin melihat kartu identitas.</p>
+            : cardUrl ? <img className="a-idcard-img" src={cardUrl} alt="Kartu identitas" />
+            : (
+              <div className="a-idcard-ph">
+                <IdCard size={40} strokeWidth={1.3} />
+                <Button small icon={<Eye size={16} />} onClick={() => setShowCard(true)}>Lihat kartu identitas</Button>
+                <span>Setiap akses tercatat di log aktivitas.</span>
+              </div>
+            )}
         </Card>
 
-        {r.devices && (
+        {r.devices.length > 0 && (
           <Card
             title={<span className="a-row tight"><Laptop size={18} /> Perangkat ke Data Center</span>}
-            actions={<Button small icon={<FileText size={16} />} onClick={() => toast("Prototipe: PDF formulir dibuat oleh backend")}>Formulir PDF</Button>}
+            actions={<Button small icon={<FileText size={16} />} onClick={() => openPdf(api.deviceFormPath(r.id)).catch((e) => toast(errorMessage(e), "err"))}>Formulir PDF</Button>}
           >
             <table className="a-mini-table">
               <thead><tr><th>#</th><th>Jenis</th><th>Merk</th><th>Keperluan</th></tr></thead>
-              <tbody>
-                {r.devices.map((d, i) => <tr key={i}><td>{i + 1}</td><td>{d.type}</td><td>{d.brand}</td><td>{d.purpose}</td></tr>)}
-              </tbody>
+              <tbody>{r.devices.map((d, i) => <tr key={i}><td>{i + 1}</td><td>{d.type}</td><td>{d.brand}</td><td>{d.purpose}</td></tr>)}</tbody>
             </table>
             <div className="a-grid2 compact">
-              <KV k="Staf pendamping">{staffName}</KV>
-              <KV k="Seksi PKL">{r.seksiPkl}</KV>
+              <KV k="Staf pendamping">{r.escort?.name}</KV>
+              <KV k="Seksi PKL">{r.seksi_pkl?.name}</KV>
             </div>
           </Card>
         )}
       </Drawer>
 
-      <Modal
-        open={rejecting}
-        onClose={() => setRejecting(false)}
-        title={`Tolak kunjungan ${r.ticket}?`}
-        footer={
-          <>
-            <Button onClick={() => setRejecting(false)}>Batal</Button>
-            <Button kind="danger" onClick={reject}>Tolak kunjungan</Button>
-          </>
-        }
-      >
-        <Field label="Alasan penolakan" error={reasonErr} hint="Akan tercatat di log dan terlihat oleh petugas lain.">
-          <textarea className="a-input area" rows={3} autoFocus value={reason} onChange={(e) => { setReason(e.target.value); setReasonErr(""); }} />
+      <Modal open={rejecting} onClose={() => setRejecting(false)} title={`Tolak kunjungan ${r.ticket_code}?`}
+        footer={<><Button onClick={() => setRejecting(false)}>Batal</Button><Button kind="danger" disabled={busy} onClick={reject}>Tolak kunjungan</Button></>}>
+        <Field label="Alasan penolakan" error={formErr} hint="Akan tercatat di log dan terlihat oleh petugas lain.">
+          <textarea className="a-input area" rows={3} autoFocus value={reason} onChange={(e) => { setReason(e.target.value); setFormErr(""); }} />
+        </Field>
+      </Modal>
+
+      <Modal open={checkingIn} onClose={() => setCheckingIn(false)} title={`Setujui & check-in ${r.visitor.name}?`}
+        footer={<><Button onClick={() => setCheckingIn(false)}>Batal</Button><Button kind="primary" disabled={busy} onClick={approveCheckIn}>Setujui &amp; Check-in</Button></>}>
+        <Field label="Staf pendamping" error={formErr}>
+          <select className="a-input" value={escort} autoFocus onChange={(e) => { setEscort(e.target.value); setFormErr(""); }}>
+            <option value="">Pilih…</option>
+            {escorts?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
         </Field>
       </Modal>
     </>

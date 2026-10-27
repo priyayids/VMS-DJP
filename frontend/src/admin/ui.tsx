@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronLeft, ChevronRight, Inbox, Search, X, XCircle } from "lucide-react";
-import type { RequestStatus } from "../prototype/store";
+import type { Status } from "../api/types";
 
 // ---------- formatting ----------
 const ID = "id-ID";
@@ -26,12 +26,13 @@ export const Badge = ({ tone = "gray", children }: { tone?: Tone; children: Reac
   <span className={`a-badge ${tone}`}>{children}</span>
 );
 
-const STATUS: Record<RequestStatus, [Tone, string]> = {
-  NEW: ["yellow", "Menunggu"],
+const STATUS: Record<Status, [Tone, string]> = {
+  PENDING: ["yellow", "Menunggu"],
   APPROVED: ["green", "Disetujui"],
   REJECTED: ["red", "Ditolak"],
+  CANCELLED: ["gray", "Dibatalkan"],
 };
-export const StatusBadge = ({ status }: { status: RequestStatus }) => (
+export const StatusBadge = ({ status }: { status: Status }) => (
   <Badge tone={STATUS[status][0]}>
     <i className="dot" />
     {STATUS[status][1]}
@@ -131,9 +132,9 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 // ---------- table with client-side pagination ----------
 export interface Column<T> { key: string; header: string; render: (row: T) => ReactNode; width?: string | number; align?: "right" | "center" }
 
-export function Table<T extends { id: string }>({
+export function Table<T extends { id: string | number }>({
   columns, rows, onRowClick, empty = "Tidak ada data", pageSize = 10, selectedId,
-}: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | null }) {
+}: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | number | null }) {
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   useEffect(() => { if (page > pages) setPage(1); }, [page, pages]);

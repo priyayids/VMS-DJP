@@ -110,3 +110,14 @@ def test_resolve_company_reuses_normalized(db):
     b = resolve_company(db, "pni")
     assert a.id == b.id and a.name == "PT. PNI"
     assert db.query(Company).filter_by(normalized_name="PNI").count() == 1
+
+
+def test_edit_without_id_fields_keeps_the_number(client, db):
+    """Seksi PKL may edit contact data without the right to see the full NIK."""
+    v = visitor_with_nik(db)
+    body = edit_body(phone="0811 2222 3333")
+    del body["id_type"], body["id_number"]
+    r = client.put(f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SEKSI_PKL")), json=body)
+    assert r.status_code == 200
+    db.refresh(v)
+    assert (v.id_type, v.id_number, v.phone) == ("KTP", NIK, "081122223333")

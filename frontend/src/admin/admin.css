@@ -298,3 +298,5 @@ select.a-input.sm { width: auto; min-width: 200px; }
   .a-grid-dash { grid-template-columns: 1fr; }
   .a-search { min-width: 240px; }
 }
+.a-version { font-size: 12px; opacity: 0.6; margin-bottom: 8px; }
+.a-idcard-img { width: 100%; max-width: 520px; border-radius: 12px; border: 1px solid var(--a-line, #e3e8ef); }

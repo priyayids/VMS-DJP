@@ -68,8 +68,8 @@ class VisitorEdit(BaseModel):
     phone: str
     email: str
     company_name: str = Field(min_length=1, max_length=255)
-    id_type: IdType
-    id_number: str
+    id_type: IdType | None = None  # omitted: keep the current ID (editing contact data needs no NIK access)
+    id_number: str | None = None
 
     _name = field_validator("name")(lambda cls, v: validation.clean_name(v))
     _phone = field_validator("phone")(lambda cls, v: validation.clean_phone(v))
@@ -77,7 +77,10 @@ class VisitorEdit(BaseModel):
 
     @model_validator(mode="after")
     def id_number_matches_type(self) -> "VisitorEdit":
-        self.id_number = validation.clean_id_number(self.id_type, self.id_number)
+        if (self.id_type is None) != (self.id_number is None):
+            raise ValueError("id_type and id_number go together")
+        if self.id_type and self.id_number is not None:
+            self.id_number = validation.clean_id_number(self.id_type, self.id_number)
         return self
 
 
@@ -159,12 +162,13 @@ def edit_visitor(
     visitor_id: int, body: VisitorEdit, staff: Staff = Depends(require("visitor.edit")), db: Session = Depends(get_db)
 ) -> VisitorOut:
     v = get_visitor(db, visitor_id)
+    id_type, id_number = (body.id_type, body.id_number) if body.id_type else (v.id_type, v.id_number)
     clash = (
         db.query(Visitor)
         .filter(
             Visitor.id != v.id,
-            Visitor.id_type == body.id_type,
-            Visitor.id_number == body.id_number,
+            Visitor.id_type == id_type,
+            Visitor.id_number == id_number,
             Visitor.deleted_at.is_(None),
         )
         .first()
@@ -175,8 +179,8 @@ def edit_visitor(
         "name": body.name,
         "phone": body.phone,
         "email": body.email,
-        "id_type": body.id_type,
-        "id_number": body.id_number,
+        "id_type": id_type,
+        "id_number": id_number,
         "company_id": resolve_company(db, body.company_name).id,
     }
     changed = [f for f, val in new.items() if getattr(v, f) != val]

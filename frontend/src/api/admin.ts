@@ -30,7 +30,7 @@ export const visitors = (p: { q?: string; limit?: number; offset?: number }) =>
 export const visitorDetail = (id: number) => request<VisitorDetail>("GET", `/visitors/${id}`);
 export const revealIdNumber = (id: number) => request<{ id_number: string }>("GET", `/visitors/${id}/id-number`);
 export const editVisitor = (id: number, body: {
-  name: string; phone: string; email: string; company_name: string; id_type: string; id_number: string;
+  name: string; phone: string; email: string; company_name: string; id_type?: string; id_number?: string;
 }) => request<VisitorOut>("PUT", `/visitors/${id}`, body);
 export const documents = (visitorId: number) => request<DocumentOut[]>("GET", `/visitors/${visitorId}/documents`);
 export const documentPath = (id: number) => `/documents/${id}/file`;
