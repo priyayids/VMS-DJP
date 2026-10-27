@@ -14,6 +14,7 @@ interface Row { id: number; ticket: string; name: string; company: string | null
 const today = () => new Date().toLocaleDateString("sv-SE"); // the desk PC runs in WIB, like the server's business day
 
 export function Visits() {
+  const toast = useToast();
   const [code, setCode] = useState("");
   const [found, setFound] = useState<VisitDetail | "notfound" | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -31,7 +32,11 @@ export function Visits() {
       setFound(v);
       setCode(v.ticket_code);
     } catch (e) {
-      setFound(e instanceof ApiError && e.status === 404 ? "notfound" : null);
+      if (e instanceof ApiError && e.status === 404) setFound("notfound");
+      else {
+        setFound(null);
+        toast(errorMessage(e), "err"); // never a silent Enter: the officer must know the lookup failed
+      }
     }
   };
   const clear = () => {
@@ -84,6 +89,9 @@ export function Visits() {
             </div>
           )}
           {found && found !== "notfound" && <ResultPanel key={found.id} r={found} onDone={clear} />}
+          {(expected.error || inside.error || left.error) && (
+            <p className="a-error block" role="alert">{expected.error || inside.error || left.error}</p>
+          )}
           {!found && (
             <div className="a-stats-inline">
               <div><b>{lists.expected.length}</b><span>Belum datang</span></div>
@@ -133,7 +141,7 @@ export function Visits() {
 function ResultPanel({ r, onDone }: { r: VisitDetail; onDone: () => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const { data: escorts } = useLoad(() => api.masters("escort-staff"));
+  const { data: escorts, error: escortsError } = useLoad(() => api.masters("escort-staff"));
   const open = r.attendance.find((a) => a.id === r.open_attendance_id) ?? null;
   const visitsToday = r.attendance.filter((a) => new Date(a.checked_in_at).toLocaleDateString("sv-SE") === today()).length;
   const [staffId, setStaffId] = useState(r.escort ? String(r.escort.id) : "");
@@ -211,6 +219,7 @@ function ResultPanel({ r, onDone }: { r: VisitDetail; onDone: () => void }) {
               {escorts?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
+          {escortsError && <span className="a-error">{escortsError}</span>}
           {visitsToday > 0 && <span className="a-muted small">Masuk ke-{visitsToday + 1} hari ini</span>}
           <Button kind="primary" icon={<LogIn size={18} />} disabled={busy} onClick={checkIn}>
             {canApproveHere ? "Setujui & Check-in" : "Check-in"}

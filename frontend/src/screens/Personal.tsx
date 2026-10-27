@@ -93,7 +93,11 @@ export function Personal() {
             maxLength={maxLen}
             autoComplete="off"
             onChange={(e) =>
-              update({ idNumber: numericId ? e.target.value.replace(/\D/g, "") : e.target.value.toUpperCase() })
+              update({
+                idNumber: numericId ? e.target.value.replace(/\D/g, "") : e.target.value.toUpperCase(),
+                // A different number is a different person: never keep the card owner's stored contact or last visit.
+                ...(draft.returning ? { returning: null, ...(draft.keepContact ? { keepContact: false, phone: "", email: "" } : {}) } : {}),
+              })
             }
           />
         </Field>

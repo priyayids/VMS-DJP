@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil, Send } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
@@ -36,7 +36,9 @@ export function Review() {
   const { draft, go, setTicket } = useFlow();
   const { purposes, floors, escort_staff, seksi_pkl } = useOptions();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"" | "network" | "expired">("");
+  const [failed, setFailed] = useState<"" | "network" | "expired" | "desk">("");
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
   const inFlight = useRef(false); // guards double taps before React re-renders the disabled button
 
   const fmt = (d: string) => new Date(d + "T00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -58,11 +60,16 @@ export function Review() {
         escort_staff_id: devices ? Number(d.staffId) : null, seksi_pkl_user_id: devices ? Number(d.seksiPkl) : null,
         entry_mode: d.entryMode, document_token: d.documentToken!, face_photo: d.photo?.split(",", 2)[1] ?? null,
       });
+      if (!mounted.current) return; // the kiosk was reset meanwhile: never show this ticket to the next visitor
       setTicket(ticket_code);
       go("ticket");
     } catch (e) {
-      // The ID image token expired (or was used): the card has to be read again.
-      setFailed(e instanceof ApiError && e.code === "invalid_document" ? "expired" : "network");
+      if (!mounted.current) return;
+      const code = e instanceof ApiError ? e.code : "network";
+      // A master deactivated while the visitor was filling in: let them choose again.
+      if (code === "invalid_reference") return go("visit");
+      // The ID image token expired (or was used): the card has to be read again. Other rejections need a person.
+      setFailed(code === "invalid_document" ? "expired" : code === "network" ? "network" : "desk");
       inFlight.current = false;
       setBusy(false);
     }
@@ -126,6 +133,11 @@ export function Review() {
       {failed === "network" && (
         <p className="field-error big" role="alert">
           <Send size={24} /> {t("review.failed")}
+        </p>
+      )}
+      {failed === "desk" && (
+        <p className="field-error big" role="alert">
+          <Send size={24} /> {t("review.desk")}
         </p>
       )}
       {failed === "expired" && (

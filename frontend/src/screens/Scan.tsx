@@ -132,12 +132,13 @@ export function Scan() {
     setBusy(true);
     try {
       const r = await readCard({ id_type: draft.idType!, source: "CAMERA", images: [b64], ocr: false });
+      if (!alive.current) return; // reset meanwhile: this token must not leak into the next visitor's session
       update({ documentToken: r.document_token, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [], returning: null, keepContact: false });
       setOcrFilled(false);
       setReturningName(null);
       go("personal");
     } catch {
-      setPhase("failed");
+      if (alive.current) setPhase("failed");
     } finally {
       if (alive.current) setBusy(false);
     }

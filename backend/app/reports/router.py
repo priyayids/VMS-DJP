@@ -151,6 +151,13 @@ def report(
     return Page(items=[_row(r) for r in db.execute(stmt.limit(page.limit).offset(page.offset))], total=total)
 
 
+def _cell(value: object) -> object:
+    """Spreadsheet formula injection: names and companies are typed on a public kiosk."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 @router.get("/reports/visits.csv")
 def report_csv(
     from_: date | None = Query(None, alias="from"),
@@ -184,7 +191,8 @@ def report_csv(
     )
     for r in rows:
         w.writerow(
-            [
+            _cell(c)
+            for c in [
                 r.ticket_code,
                 r.start_date,
                 r.end_date,

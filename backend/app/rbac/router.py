@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
-from app.auth.deps import Staff
+from app.auth.deps import Staff, current_staff
 from app.core.db import get_db
 from app.rbac.deps import require
 from app.rbac.models import Role, RolePermission
@@ -52,8 +52,11 @@ def list_permissions() -> list[str]:
     return list(PERMISSIONS)
 
 
-@router.get("/roles", dependencies=[Depends(require("role.manage"))])
-def list_roles(db: Session = Depends(get_db)) -> list[RoleOut]:
+@router.get("/roles")
+def list_roles(staff: Staff = Depends(current_staff), db: Session = Depends(get_db)) -> list[RoleOut]:
+    # Read access for user managers too: assigning a role needs the list (changing grants still needs role.manage).
+    if not {"role.manage", "user.manage"} & staff.permissions:
+        raise HTTPException(403, "forbidden")
     return [role_out(db, r) for r in db.query(Role).order_by(Role.id)]
 
 

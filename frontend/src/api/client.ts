@@ -51,6 +51,7 @@ export async function raw(method: string, path: string, body?: unknown, auth: Au
       method,
       headers: headers(auth, body !== undefined),
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000), // a hung connection must end in an error, never an endless spinner
     });
   } catch {
     throw new ApiError(0, "network");

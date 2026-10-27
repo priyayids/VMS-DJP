@@ -49,3 +49,20 @@ def test_super_admin_role_cannot_lose_user_or_role_manage(client, db):
         json={"name": "Super Administrator", "permissions": ["audit.view"]},
     )
     assert (r.status_code, r.json()["detail"]) == (409, "system_role_locked")
+
+
+def test_role_list_readable_with_user_manage_only(client, db):
+    """Creating a user needs the role list; a helpdesk role may manage users without managing roles."""
+    from app.rbac.models import RolePermission
+    from app.users.models import AppUser
+
+    role = Role(code="HELPDESK", name="Helpdesk")
+    db.add(role)
+    db.flush()
+    db.add(RolePermission(role_id=role.id, permission_code="user.manage"))
+    u = make_user(db)
+    u.role_id = role.id
+    db.flush()
+    assert db.get(AppUser, u.id).role_id == role.id
+    r = client.get("/api/v1/roles", headers=auth_header(u))
+    assert r.status_code == 200 and {x["code"] for x in r.json()} >= {"SUPER_ADMIN", "HELPDESK"}

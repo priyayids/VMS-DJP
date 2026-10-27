@@ -55,6 +55,7 @@ const dict = {
   "kiosk.notEnrolledSub": ["Hubungi administrator untuk mendaftarkan perangkat ini.", "Ask the administrator to register this device."],
   "kiosk.offline": ["Tidak terhubung ke server", "Can't reach the server"],
   "kiosk.offlineSub": ["Mencoba lagi…", "Retrying…"],
+  "review.desk": ["Pendaftaran belum dapat diproses. Silakan hubungi petugas di meja depan.", "We couldn't complete your registration. Please ask the front desk."],
   "review.expired": ["Foto identitas kedaluwarsa. Silakan pindai ulang kartu.", "The ID image expired. Please scan your card again."],
   "idType.title": ["Pilih kartu identitas", "Choose your ID card"],
   "idType.sub": ["Kartu akan dipindai untuk mengisi data Anda secara otomatis.", "Your card will be scanned to fill in your details automatically."],

