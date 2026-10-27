@@ -35,7 +35,8 @@ def test_visit_fields_and_devices(db, imported):
     assert (v.status, v.start_date, v.end_date) == ("APPROVED", date(2026, 10, 20), date(2026, 10, 20))
     assert v.escort_staff_id == db.query(EscortStaff).filter_by(legacy_id=21).one().id
     assert [(d.type, d.brand, d.purpose) for d in db.query(VisitDevice).filter_by(visit_request_id=v.id)] == [
-        ("Laptop", "Dell", "Konfigurasi")]
+        ("Laptop", "Dell", "Konfigurasi")
+    ]
     assert visit(db, 2).purpose_id == db.query(VisitPurpose).filter_by(legacy_id=22).one().id  # numeric ref "22"
     assert visit(db, 3).status == "PENDING"
 
@@ -61,8 +62,10 @@ def test_attendance_wib_and_repairs(db, imported):
     a1 = db.query(Attendance).filter_by(legacy_id=1).one()
     assert a1.checked_in_at == datetime(2026, 10, 20, 17, 30, tzinfo=UTC)
     assert db.query(Attendance).filter_by(legacy_id=8).one().checked_out_at is None  # out before in
-    assert db.query(Attendance).filter_by(legacy_id=2).one().escort_staff_id == \
-        db.query(EscortStaff).filter_by(legacy_id=22).one().id
+    assert (
+        db.query(Attendance).filter_by(legacy_id=2).one().escort_staff_id
+        == db.query(EscortStaff).filter_by(legacy_id=22).one().id
+    )
     c = imported.counts["tbl_visitor_check"]
     assert (c["in"], c["imported"], c["archived"]) == (8, 4, 4)
 

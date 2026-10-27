@@ -1,0 +1,76 @@
+"""vms-import: legacy MySQL dump + image folder -> new schema. Idempotent; all-or-nothing; reconciled."""
+
+import argparse
+import shutil
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.legacy.importer import import_all
+from app.legacy.report import ReconciliationError, Report
+from app.legacy.source import open_source
+
+
+def copy_media(copies: list[tuple[Path, str]], media_dir: Path) -> int:
+    copied = 0
+    for src, key in copies:
+        dst = media_dir / key
+        if not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_suffix(".part")
+            shutil.copyfile(src, tmp)
+            tmp.replace(dst)  # atomic: a crash never leaves a half-written image under its final name
+            copied += 1
+    return copied
+
+
+def run_import(src: Engine, db: Session, media_src: Path | None, media_dir: Path, dry_run: bool = False) -> Report:
+    report = Report()
+    try:
+        ctx = import_all(src, db, report, media_src)
+        report.check()
+    except Exception:
+        db.rollback()
+        raise
+    if dry_run:
+        db.rollback()
+        return report
+    db.commit()
+    # Files after the commit: rows without a file are fixed by a rerun; files without rows can't happen.
+    copy_media(ctx.copies, media_dir)
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="vms-import", description=__doc__)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--dump", type=Path, help="legacy mysqldump file (loaded into a throwaway mysql:5.7)")
+    source.add_argument("--mysql-url", help="an existing legacy MySQL, e.g. mysql+pymysql://user:pw@host/db")
+    p.add_argument("--media", type=Path, help="legacy public/images/visitor folder")
+    p.add_argument("--report-dir", type=Path)
+    p.add_argument("--dry-run", action="store_true", help="import, report, then roll back; copy no files")
+    args = p.parse_args(argv)
+
+    settings = get_settings()
+    report_dir = args.report_dir or settings.media_dir / "import-reports" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = create_engine(settings.migration_database_url)
+    try:
+        with open_source(args.dump, args.mysql_url) as src, Session(target) as db:
+            report = run_import(src, db, args.media, settings.media_dir, args.dry_run)
+    except ReconciliationError as e:
+        print(f"import rolled back: {e}", file=sys.stderr)
+        return 1
+    finally:
+        target.dispose()
+    report.write(report_dir)
+    print((report_dir / "summary.md").read_text())
+    print(f"{'DRY RUN (rolled back). ' if args.dry_run else ''}report: {report_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

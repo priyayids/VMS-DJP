@@ -6,10 +6,19 @@ from sqlalchemy import text
 from app.legacy import transform as t
 
 
-@pytest.mark.parametrize(("raw", "expected"), [
-    ("KTP", "KTP"), ("SIM", "SIM"), ("NIP", "NIP"), ("PASSPORT", "PASPOR"), ("Lainnya", "LAINNYA"),
-    ("Others", "LAINNYA"), (None, "LAINNYA"), ("weird", "LAINNYA"),
-])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("KTP", "KTP"),
+        ("SIM", "SIM"),
+        ("NIP", "NIP"),
+        ("PASSPORT", "PASPOR"),
+        ("Lainnya", "LAINNYA"),
+        ("Others", "LAINNYA"),
+        (None, "LAINNYA"),
+        ("weird", "LAINNYA"),
+    ],
+)
 def test_id_type(raw, expected):
     assert t.id_type(raw) == expected
 
@@ -38,13 +47,19 @@ def test_match_person_ambiguous_initials_is_none():
     assert t.match_person("M Yusuf", people) is None
 
 
-@pytest.mark.parametrize(("raw", "expected"), [
-    ("/api/images/visitor/vu-1/picture/a.png", ("vu-1", "picture", "a.png")),
-    ("/images/visitor/3174/ktp/b.png", ("3174", "ktp", "b.png")),
-    ("public_files/abc.png", "unavailable_legacy_path"), ("public/doc/1-foto.png", "unavailable_legacy_path"),
-    ("https://x.invalid/a.png", "unavailable_legacy_path"), ("/api/images/visitor/../../etc/passwd", "unavailable_legacy_path"),
-    (None, None), ("", None),
-])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("/api/images/visitor/vu-1/picture/a.png", ("vu-1", "picture", "a.png")),
+        ("/images/visitor/3174/ktp/b.png", ("3174", "ktp", "b.png")),
+        ("public_files/abc.png", "unavailable_legacy_path"),
+        ("public/doc/1-foto.png", "unavailable_legacy_path"),
+        ("https://x.invalid/a.png", "unavailable_legacy_path"),
+        ("/api/images/visitor/../../etc/passwd", "unavailable_legacy_path"),
+        (None, None),
+        ("", None),
+    ],
+)
 def test_image_ref(raw, expected):
     assert t.image_ref(raw) == expected
 
@@ -55,7 +70,9 @@ def test_status(raw, expected):
 
 
 def test_devices_parses_json_and_drops_empty_rows():
-    raw = '[{"deviceType": " Laptop", "deviceBrand": "Dell", "devicePurpose": ""}, {"deviceType": "", "deviceBrand": ""}]'
+    raw = (
+        '[{"deviceType": " Laptop", "deviceBrand": "Dell", "devicePurpose": ""}, {"deviceType": "", "deviceBrand": ""}]'
+    )
     assert t.devices(raw) == [{"type": "Laptop", "brand": "Dell", "purpose": "-"}]
     assert t.devices(None) == [] and t.devices([]) == []
 

@@ -10,6 +10,7 @@ from app.visitors.models import Company, Visitor, VisitorDocument
 from app.visits.models import Attendance, VisitDevice, VisitRequest
 
 __all__ = [
+    "LegacyAttendanceArchive",
     "AuditEvent",
     "KioskDevice",
     "DeviceBrand",

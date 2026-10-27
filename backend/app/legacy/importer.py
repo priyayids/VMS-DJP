@@ -1,22 +1,25 @@
 """Legacy MySQL -> new schema. Runs inside the caller's transaction; the caller commits (or rolls back) once."""
 
+import hashlib
+import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.audit.models import AuditEvent
 from app.cli import seed_defaults
 from app.core.db import Base
-from app.audit.models import AuditEvent
 from app.core.normalize import normalize_id_number, normalize_phone, normalize_ticket
 from app.legacy import transform as t
 from app.legacy.models import LegacyAttendanceArchive
 from app.legacy.report import Report
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.rbac.models import Role
-from app.visitors.models import Visitor
+from app.visitors.models import Visitor, VisitorDocument
 from app.visitors.router import resolve_company
 from app.visitors.validation import clean_id_number
 from app.visits.models import Attendance, VisitDevice, VisitRequest
@@ -42,6 +45,8 @@ class Ctx:
     visitor_by_uuid: dict[str, int] = field(default_factory=dict)
     visitor_by_number: dict[str, int] = field(default_factory=dict)
     visit_by_ticket: dict[str, int] = field(default_factory=dict)
+    media_src: Path | None = None
+    copies: list[tuple[Path, str]] = field(default_factory=list)  # (legacy file, storage key) to copy after commit
 
     def rows(self, sql: str) -> list[Any]:
         with self.src.connect() as c:
@@ -138,8 +143,12 @@ def import_visitors(ctx: Ctx) -> None:
             ctx.report.note("tbl_visitor", survivor["id"], "needs_review_id")
         for r in members:
             ctx.visitor_by_uuid[r["uuid"]] = visitor.id
-            ctx.report.outcome("tbl_visitor", "imported" if r is survivor else "merged",
-                               r["id"], None if r is survivor else "duplicate_id")
+            ctx.report.outcome(
+                "tbl_visitor",
+                "imported" if r is survivor else "merged",
+                r["id"],
+                None if r is survivor else "duplicate_id",
+            )
         if number:
             ctx.visitor_by_number[number] = visitor.id
 
@@ -179,7 +188,8 @@ def import_visits(ctx: Ctx) -> None:
         visit.status = t.status(r["status"])
         visit.escort_staff_id = t.master_ref(r["accompanying_staff"], *ref["accompanying_staff"])
         visit.seksi_pkl_user_id = seksi
-        visit.created_at = t.wib(r["created_at"]) or visit.created_at
+        if created := t.wib(r["created_at"]):
+            visit.created_at = created
         ctx.db.add(visit)
         ctx.db.flush()
         ctx.db.query(VisitDevice).filter_by(visit_request_id=visit.id).delete()
@@ -219,7 +229,10 @@ def import_attendance(ctx: Ctx) -> None:
             continue
         a = have.get(r["id"]) or Attendance(legacy_id=r["id"])
         ctx.db.add(a)
-        a.visit_request_id, a.checked_in_at = visit_id, t.wib(r["check_in_time"])
+        a.visit_request_id, a.checked_in_at = (
+            visit_id,
+            r["check_in_time"].replace(tzinfo=t.WIB),
+        )  # non-null: filtered above
         a.checked_out_at = t.wib(r["check_out_time"])
         if r["check_out_time"] is not None and r["check_out_time"] < r["check_in_time"]:
             a.checked_out_at = None
@@ -236,7 +249,11 @@ def import_attendance(ctx: Ctx) -> None:
         ctx.db.add(row)
         row.visitor_id, row.visitor_ref, row.ticket = visitor_id, ref, r["ticket_number"]
         row.company, row.purpose, row.escort = r["company"], r["visit_purpose"], r["accompanying_staff"]
-        row.checked_in_at, row.checked_out_at, row.reason = t.wib(r["check_in_time"]), t.wib(r["check_out_time"]), reason
+        row.checked_in_at, row.checked_out_at, row.reason = (
+            t.wib(r["check_in_time"]),
+            t.wib(r["check_out_time"]),
+            reason,
+        )
         ctx.report.outcome("tbl_visitor_check", "archived", r["id"], reason)
     ctx.db.flush()
 
@@ -246,26 +263,88 @@ def import_audit(ctx: Ctx) -> None:
     ctx.report.source("tbl_user_log", len(rows))
     values = [
         {
-            "legacy_id": r["id"], "at": t.wib(r["timestamps"] or r["created_at"]),
+            "legacy_id": r["id"],
+            "at": t.wib(r["timestamps"] or r["created_at"]),
             "actor_user_id": ctx.users_by_username.get((r["username"] or "").lower()),
-            "actor_name": (r["username"] or "unknown")[:150], "action": (r["activity"] or "UNKNOWN")[:30],
-            "entity_type": f"legacy:{r['environment'] or 'unknown'}"[:50], "description": r["description"],
+            "actor_name": (r["username"] or "unknown")[:150],
+            "action": (r["activity"] or "UNKNOWN")[:30],
+            "entity_type": f"legacy:{r['environment'] or 'unknown'}"[:50],
+            "description": r["description"],
         }
         for r in rows
     ]
     # Insert-only: audit history is never rewritten, not even by a rerun of the import.
     for i in range(0, len(values), 1000):
-        ctx.db.execute(insert(AuditEvent).values(values[i : i + 1000]).on_conflict_do_nothing(index_elements=["legacy_id"]))
+        ctx.db.execute(
+            insert(AuditEvent).values(values[i : i + 1000]).on_conflict_do_nothing(index_elements=["legacy_id"])
+        )
     for _ in rows:
         ctx.report.outcome("tbl_user_log", "imported")
 
 
-STEPS = [import_users, import_masters, import_visitors, import_visits, import_attendance, import_audit]
+def png_size(data: bytes) -> tuple[int | None, int | None]:
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 24:
+        return None, None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
-def import_all(src: Engine, db: Session, report: Report) -> Ctx:
+def import_documents(ctx: Ctx) -> None:
+    if ctx.media_src is None:
+        return
+    rows = ctx.rows("SELECT id, uuid, picture, identity_card FROM tbl_visitor ORDER BY id")
+    known = {(d.visitor_id, d.sha256): d.storage_key for d in ctx.db.query(VisitorDocument)}
+    for r in rows:
+        for column, kind in (("picture", "FACE_PHOTO"), ("identity_card", "ID_CARD")):
+            ref = t.image_ref(r[column])
+            if ref is None:
+                continue
+            ctx.report.source("images", 1)
+            if isinstance(ref, str):
+                ctx.report.outcome("images", "rejected", r["id"], ref)
+                continue
+            path = ctx.media_src / ref[0] / ref[1] / ref[2]
+            visitor_id = ctx.visitor_by_uuid.get(r["uuid"])
+            if visitor_id is None or not path.is_file():
+                ctx.report.outcome("images", "rejected", r["id"], "missing_file")
+                continue
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            key = known.get((visitor_id, digest))  # set when imported before (rerun) or by a merged duplicate
+            if key is None:
+                width, height = png_size(data)
+                doc = VisitorDocument(
+                    visitor_id=visitor_id,
+                    kind=kind,
+                    source="LEGACY",
+                    sha256=digest,
+                    mime="image/png",
+                    width=width,
+                    height=height,
+                    storage_key=f"pending/{uuid.uuid4()}",
+                )
+                ctx.db.add(doc)
+                ctx.db.flush()
+                key = doc.storage_key = f"visitors/{visitor_id}/{kind.lower()}/{doc.id}.png"
+                known[(visitor_id, digest)] = key
+            ctx.copies.append((path, key))  # copy_media skips files already in place
+            ctx.report.outcome("images", "imported")
+    ctx.db.flush()
+
+
+STEPS = [
+    import_users,
+    import_masters,
+    import_visitors,
+    import_visits,
+    import_attendance,
+    import_audit,
+    import_documents,
+]
+
+
+def import_all(src: Engine, db: Session, report: Report, media_src: Path | None = None) -> Ctx:
     seed_defaults(db)
-    ctx = Ctx(src, db, report)
+    ctx = Ctx(src, db, report, media_src=media_src)
     for step in STEPS:
         step(ctx)
     return ctx

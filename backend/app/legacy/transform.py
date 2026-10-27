@@ -38,7 +38,8 @@ def match_person(name: str | None, candidates: dict[str, int]) -> int | None:
         return candidates[key]
     words = key.split()
     hits = [
-        pid for cand, pid in candidates.items()
+        pid
+        for cand, pid in candidates.items()
         if len(cw := cand.split()) == len(words)
         and all(w == c or (len(w) == 1 and c.startswith(w)) for w, c in zip(words, cw, strict=True))
     ]

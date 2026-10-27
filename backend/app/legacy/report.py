@@ -38,8 +38,12 @@ class Report:
 
     def write(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
-        lines = ["# Legacy import reconciliation", "", "| table | " + " | ".join(("in", *FINAL)) + " | notes |",
-                 "|---|" + "---|" * (len(FINAL) + 2)]
+        lines = [
+            "# Legacy import reconciliation",
+            "",
+            "| table | " + " | ".join(("in", *FINAL)) + " | notes |",
+            "|---|" + "---|" * (len(FINAL) + 2),
+        ]
         for table, c in sorted(self.counts.items()):
             notes = ", ".join(f"{k[5:]}={v}" for k, v in sorted(c.items()) if k.startswith("note:"))
             lines.append(f"| {table} | " + " | ".join(str(c[k]) for k in ("in", *FINAL)) + f" | {notes} |")

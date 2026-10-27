@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Jakarta"
     version_file: Path = REPO_ROOT / "VERSION"
     skip_schema_guard: bool = False
+    media_dir: Path = REPO_ROOT / "media"  # ID cards and photos; a Docker volume in production
 
 
 @lru_cache
