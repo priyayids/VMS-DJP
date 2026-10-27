@@ -9,6 +9,7 @@ from app.core.db import get_engine
 from app.core.schema_guard import check_schema, current_revision
 from app.kiosk.router import router as kiosk_router
 from app.masters.router import router as masters_router
+from app.ocr.router import router as ocr_router
 from app.rbac.router import router as rbac_router
 from app.users.router import router as users_router
 from app.visitors.router import companies_router
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
         companies_router,
         visitors_router,
         visits_router,
+        ocr_router,
     ):
         app.include_router(router, prefix="/api/v1")
     return app
