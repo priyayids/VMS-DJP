@@ -101,3 +101,10 @@ def test_kiosk_token_ok_and_bad(db):
 def test_super_admin_has_every_permission(client, db):
     u = make_user(db, "SUPER_ADMIN")
     assert set(client.get("/api/v1/auth/me", headers=auth_header(u)).json()["permissions"]) == set(PERMISSIONS)
+
+
+def test_token_expiry_uses_app_clock(client, db, monkeypatch):
+    h = auth_header(make_user(db))
+    real_now = clock.now
+    monkeypatch.setattr(clock, "now", lambda: real_now() + timedelta(hours=9))
+    assert client.get("/api/v1/auth/me", headers=h).json()["detail"] == "invalid_token"

@@ -13,6 +13,7 @@ from app.rbac.router import router as rbac_router
 from app.users.router import router as users_router
 from app.visitors.router import companies_router
 from app.visitors.router import router as visitors_router
+from app.visits.router import router as visits_router
 
 
 def create_app() -> FastAPI:
@@ -31,6 +32,6 @@ def create_app() -> FastAPI:
         return {"version": settings.version_file.read_text().strip(), "schema_revision": current_revision(get_engine())}
 
     for router in (auth_router, audit_router, rbac_router, users_router, masters_router, kiosk_router, companies_router,
-                   visitors_router):
+                   visitors_router, visits_router):
         app.include_router(router, prefix="/api/v1")
     return app
