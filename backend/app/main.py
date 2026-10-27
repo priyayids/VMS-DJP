@@ -12,6 +12,7 @@ from app.kiosk.router import router as kiosk_router
 from app.masters.router import router as masters_router
 from app.ocr.router import router as ocr_router
 from app.rbac.router import router as rbac_router
+from app.reports.router import router as reports_router
 from app.users.router import router as users_router
 from app.visitors.router import companies_router
 from app.visitors.router import router as visitors_router
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
         visits_router,
         ocr_router,
         documents_router,
+        reports_router,
     ):
         app.include_router(router, prefix="/api/v1")
     return app

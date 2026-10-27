@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from app.masters.models import EscortStaff, Floor, VisitPurpose
 from app.rbac.deps import require
 from app.users.models import AppUser
 from app.visitors.models import Company, Visitor
-from app.visits import desk
+from app.visits import desk, device_form
 from app.visits.models import Attendance, VisitDevice, VisitRequest
 
 router = APIRouter(tags=["visits"])
@@ -270,3 +270,32 @@ def list_attendance(state: Literal["inside", "left_today"], db: Session = Depend
         )
         for a, v, p, c in db.execute(stmt)
     ]
+
+
+@router.get("/visits/{visit_id}/device-form.pdf", dependencies=[Depends(current_staff)])
+def device_form_pdf(visit_id: int, db: Session = Depends(get_db)) -> Response:
+    detail = get_visit(visit_id, db)
+    if not detail.devices:
+        raise HTTPException(404, "no_devices")
+    dates = detail.start_date.strftime("%d-%m-%Y") + (
+        "" if detail.end_date == detail.start_date else " s.d. " + detail.end_date.strftime("%d-%m-%Y")
+    )
+    pdf = device_form.render(
+        ticket=detail.ticket_code,
+        visitor=detail.visitor.name,
+        company=detail.company.name if detail.company else None,
+        dates=dates,
+        purpose=detail.purpose.name if detail.purpose else None,
+        details=detail.details,
+        devices=[(d.type, d.brand, d.purpose) for d in detail.devices],
+        escort=detail.escort.name if detail.escort else None,
+        seksi=detail.seksi_pkl.name if detail.seksi_pkl else None,
+        status=detail.status,
+        decided_by=detail.decided_by.name if detail.decided_by else None,
+        decided_at=detail.decided_at,
+    )
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="formulir-{detail.ticket_code}.pdf"'},
+    )
