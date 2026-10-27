@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 — unreleased
+### Added
+- The kiosk and admin UI now run on the real API; the in-browser prototype store is removed.
+- Kiosk:
+  - real scanner through the agent: live status, automatic scan, retry, camera fallback
+  - camera-only path for passports and other IDs
+  - manual entry still photographs the ID
+  - "same as last visit" fast lane, with the contact details masked
+  - company autocomplete and low-confidence highlighting
+  - enrolment via `?kiosk_token=`
+- Admin:
+  - menu driven by permissions
+  - Approve & Check-in, audited NIK and ID-image view, device form PDF
+  - roles permission matrix, audit log, report + audited CSV export, version in the footer
+- Backend: `/dashboard`, `/reports/visits` (+ `.csv`), `/visits/{id}/device-form.pdf`; visitor edit no longer needs
+  the NIK.
+- `scripts/e2e_smoke.py`: browser end-to-end smoke test (kiosk → approve & check-in → check-out → expired session).
+
 ## 0.2.0 — unreleased
 ### Added
 - Scanner agent (`agent/`): a localhost service on the kiosk PC that drives the Plustek D600 Plus through the Linux

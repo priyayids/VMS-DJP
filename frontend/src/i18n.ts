@@ -73,8 +73,6 @@ const dict = {
   "scan.failedSub": ["Pastikan kartu bersih dan tidak tertutup, lalu coba lagi.", "Make sure the card is clean and uncovered, then try again."],
   "scan.retry": ["Pindai ulang", "Scan again"],
   "scan.manual": ["Isi data secara manual", "Enter details manually"],
-  "scan.protoOk": ["Simulasi: kartu terbaca", "Simulate: card read"],
-  "scan.protoFail": ["Simulasi: gagal baca", "Simulate: read failed"],
 
   "personal.title": ["Periksa data Anda", "Check your details"],
   "personal.subOcr": ["Data diambil dari kartu. Sentuh kolom untuk mengubah jika ada yang keliru.", "Filled from your card. Tap a field to correct anything that's wrong."],
@@ -95,7 +93,6 @@ const dict = {
   "photo.retake": ["Ulangi", "Retake"],
   "photo.noCam": ["Kamera tidak tersedia", "Camera unavailable"],
   "photo.noCamSub": ["Hubungi petugas resepsionis untuk bantuan.", "Please ask the reception staff for help."],
-  "photo.protoFake": ["Simulasi: gunakan foto contoh", "Simulate: use sample photo"],
 
   "visit.title": ["Tujuan kunjungan", "Purpose of visit"],
   "visit.purpose": ["Keperluan", "Purpose"],
@@ -154,7 +151,6 @@ const dict = {
   "err.email": ["Format email belum benar", "Email format looks wrong"],
   "err.dates": ["Tanggal akhir tidak boleh sebelum tanggal mulai", "End date can't be before start date"],
 
-  "proto.badge": ["PROTOTIPE · data contoh", "PROTOTYPE · sample data"],
 } satisfies Record<string, [string, string]>;
 
 export type Key = keyof typeof dict;
