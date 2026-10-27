@@ -1,10 +1,12 @@
 """Offline OCR (RapidOCR: PaddleOCR models on onnxruntime, bundled in the wheel). ID data never leaves the server."""
 
+import logging
 import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+log = logging.getLogger(__name__)
 _lock = threading.Lock()  # one inference at a time: kiosk traffic is low and this caps memory use
 
 
@@ -28,8 +30,12 @@ def _engine() -> Any:
 
 def read_lines(image: bytes) -> list[Line]:
     """Text lines top-to-bottom, left-to-right."""
-    with _lock:
-        result, _ = _engine()(image)
+    try:
+        with _lock:
+            result, _ = _engine()(image)
+    except Exception as e:  # odd shapes (e.g. 8000x4) make the engine raise; unreadable is not a server error
+        log.warning("OCR engine failed: %s", type(e).__name__)  # type only: never the image or its text
+        return []
     lines = []
     for points, text, conf in result or []:
         xs, ys = [p[0] for p in points], [p[1] for p in points]

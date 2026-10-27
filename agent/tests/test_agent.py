@@ -22,7 +22,9 @@ def scanner(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(scanner):
-    with TestClient(create_app(scanner, allowed_origins=["https://vms.local"])) as c:
+    with TestClient(
+        create_app(scanner, allowed_origins=["https://vms.local"], allowed_hosts=("127.0.0.1", "testserver"))
+    ) as c:
         yield c
 
 
@@ -105,3 +107,9 @@ def test_cors_preflight_allows_private_network(client):
 def test_timeout_bounds_validated(client):
     assert client.post("/scan", json={"timeout": 0}).status_code == 422
     assert client.post("/scan", json={"timeout": 601}).status_code == 422
+
+
+def test_foreign_host_header_rejected(client):
+    """DNS rebinding: a page whose hostname resolves to 127.0.0.1 must not reach the agent."""
+    assert client.get("/status", headers={"host": "evil.example:8765"}).status_code == 400
+    assert client.get("/status", headers={"host": "127.0.0.1:8765"}).status_code == 200

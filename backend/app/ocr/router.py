@@ -1,10 +1,11 @@
 import secrets
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.audit.service import record
 from app.auth.deps import Kiosk, current_kiosk
 from app.core import clock
 from app.core.db import get_db
@@ -24,7 +25,7 @@ MAX_IMAGE_BYTES = 3 * 1024 * 1024
 class OcrIn(BaseModel):
     id_type: IdType
     source: Literal["SCANNER", "CAMERA"]
-    images: list[str] = Field(min_length=1, max_length=2)
+    images: list[Annotated[str, Field(max_length=4_200_000)]] = Field(min_length=1, max_length=2)  # ≈3 MiB each
     ocr: bool = True  # False: manual entry, the photo is kept as the ID image without reading it
 
 
@@ -63,18 +64,37 @@ def purge_expired(db: Session) -> None:
     db.flush()
 
 
-def returning_for(db: Session, id_type: str, raw_number: str) -> Returning | None:
-    """Only reachable after the physical card was read: the kiosk never looks people up by a typed number."""
-    number = normalize_id_number(id_type, raw_number)
+UNSURE_NUMBER = {"nik_dob_mismatch", "nik_invalid", "nik_uncertain", "mrz_check_failed", "id_number_not_found"}
+
+
+def mask_phone(phone: str | None) -> str | None:
+    return phone and f"{phone[:4]}{'•' * max(len(phone) - 7, 1)}{phone[-3:]}"
+
+
+def mask_email(email: str | None) -> str | None:
+    if not email or "@" not in email:
+        return None
+    user, domain = email.split("@", 1)
+    return f"{user[:1]}•••@{domain}"
+
+
+def returning_for(db: Session, kiosk: Kiosk, id_type: str, parsed: Parsed) -> Returning | None:
+    """Prefill for a returning visitor, only when the card's number read cleanly. The kiosk is a public screen, so
+    contact details are masked (registration can keep the stored ones) and every lookup is audited."""
+    number = parsed.fields.get("id_number")
+    if not number or UNSURE_NUMBER & set(parsed.warnings) or parsed.confidence.get("id_number", 0) < 0.9:
+        return None
+    number = normalize_id_number(id_type, number)
     v = db.query(Visitor).filter_by(id_type=id_type, id_number=number, deleted_at=None).one_or_none()
     if v is None:
         return None
+    record(db, action="KIOSK_RETURNING_LOOKUP", entity_type="visitor", entity_id=v.id, kiosk=kiosk)
     last = db.query(VisitRequest).filter_by(visitor_id=v.id).order_by(VisitRequest.created_at.desc()).first()
     company = db.get(Company, v.company_id) if v.company_id else None
     return Returning(
         name=v.name,
-        phone=v.phone,
-        email=v.email,
+        phone=mask_phone(v.phone),
+        email=mask_email(v.email),
         company=company.name if company else None,
         last_visit=LastVisit(
             purpose_id=last.purpose_id,
@@ -122,8 +142,6 @@ def kiosk_ocr(body: OcrIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = 
             ocr=ocr_result,
         )
     )
+    returning = returning_for(db, kiosk, body.id_type, parsed)
     db.commit()
-    number = parsed.fields.get("id_number")
-    return OcrOut(
-        **ocr_result, document_token=token, returning=returning_for(db, body.id_type, number) if number else None
-    )
+    return OcrOut(**ocr_result, document_token=token, returning=returning)

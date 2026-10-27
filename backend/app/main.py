@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.audit.router import router as audit_router
 from app.auth.router import router as auth_router
@@ -29,6 +30,15 @@ def create_app() -> FastAPI:
         yield
 
     app = FastAPI(title="DJP VMS API", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        # Reject oversized uploads before FastAPI reads and parses them (and before auth runs).
+        # shortcut: checks Content-Length only; chunked bodies are capped by the reverse proxy (Caddy request_body)
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > settings.max_body_bytes:
+            return JSONResponse({"detail": "payload_too_large"}, status_code=413)
+        return await call_next(request)
 
     @app.get("/api/version")
     def version() -> dict:

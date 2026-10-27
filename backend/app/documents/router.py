@@ -35,9 +35,9 @@ def document_file(
     document_id: int, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)
 ) -> FileResponse:
     doc = db.get(VisitorDocument, document_id)
-    if doc is None or not storage.path_for(doc.storage_key).is_file():
+    if doc is None:
         raise HTTPException(404, "not_found")
-    if doc.kind == "ID_CARD":
+    if doc.kind != "FACE_PHOTO":  # default deny: anything but a face photo is an identity document
         # ID images may be needed by audit or police; every look is recorded, and only permitted roles get one.
         if "visitor.view_id" not in staff.permissions:
             raise HTTPException(403, "forbidden")
@@ -50,4 +50,6 @@ def document_file(
             detail={"document_id": doc.id},
         )
         db.commit()
+    if not storage.path_for(doc.storage_key).is_file():
+        raise HTTPException(404, "not_found")
     return FileResponse(storage.path_for(doc.storage_key), media_type=doc.mime, headers={"Cache-Control": "no-store"})

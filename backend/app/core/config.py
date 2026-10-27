@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Jakarta"
     version_file: Path = REPO_ROOT / "VERSION"
     skip_schema_guard: bool = False
+    max_body_bytes: int = 8 * 1024 * 1024  # two ID images as base64 plus a face photo fit well below this
     media_dir: Path = REPO_ROOT / "media"  # ID cards and photos; a Docker volume in production
 
 

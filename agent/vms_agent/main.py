@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -30,8 +31,12 @@ class ScanIn(BaseModel):
     timeout: int = Field(60, ge=1, le=600)
 
 
-def create_app(driver: ScanDriver, allowed_origins: list[str]) -> FastAPI:
+def create_app(
+    driver: ScanDriver, allowed_origins: list[str], allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost")
+) -> FastAPI:
     app = FastAPI(title="VMS scanner agent", docs_url=None, redoc_url=None, openapi_url=None)
+    # DNS rebinding: a hostile page whose name resolves to 127.0.0.1 would otherwise count as same-origin.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
     app.add_middleware(
         CORSMiddleware, allow_origins=allowed_origins, allow_methods=["GET", "POST"], allow_headers=["content-type"]
     )

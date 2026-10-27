@@ -100,7 +100,7 @@ def test_returning_visitor_prefill(client, db, kiosk, fake_ocr):
     db.add(VisitDevice(visit_request_id=visit.id, type="Laptop", brand="Dell", purpose="Konfigurasi"))
     db.flush()
     body = ocr(client, kiosk, [FRONT]).json()
-    assert body["returning"]["phone"] == "081234567890"
+    assert body["returning"]["phone"] == "0812•••••890"
     last = body["returning"]["last_visit"]
     assert (last["purpose_id"], last["details"], last["devices"]) == (
         visit.purpose_id,
@@ -133,3 +133,43 @@ def test_requires_kiosk(client, db):
         json={"id_type": "KTP", "source": "SCANNER", "images": [b64(FRONT)]},
     )
     assert r.status_code == 401
+
+
+def test_huge_body_rejected_before_auth(client):
+    r = client.post("/api/v1/kiosk/ocr", content=b"x" * (9 * 1024 * 1024), headers={"content-type": "application/json"})
+    assert r.status_code == 413  # no kiosk token sent: the size check comes first
+
+
+def test_extreme_aspect_ratio_image_is_not_a_500(client, kiosk):
+    r = ocr(client, kiosk, [render([], size=(8000, 4))])
+    assert r.status_code == 200 and "no_data_side" in r.json()["warnings"]
+
+
+def _visitor(db):
+    v = Visitor(id_type="KTP", id_number=NIK, name="BUDI CONTOH", phone="081234567890", email="budi@contoh.test")
+    db.add(v)
+    db.flush()
+    return v
+
+
+def test_returning_prefill_masks_contact_and_is_audited(client, db, kiosk, fake_ocr):
+    from app.audit.models import AuditEvent
+
+    v = _visitor(db)
+    body = ocr(client, kiosk, [FRONT]).json()
+    assert body["returning"]["phone"] == "0812•••••890" and body["returning"]["email"] == "b•••@contoh.test"
+    assert "081234567890" not in str(body)
+    assert db.query(AuditEvent).filter_by(action="KIOSK_RETURNING_LOOKUP", entity_id=v.id).count() == 1
+
+
+def test_no_prefill_when_the_number_is_uncertain(client, db, kiosk, monkeypatch):
+    _visitor(db)
+    mismatch = [
+        Line(t, 0.97, (0, i * 40, 400, i * 40 + 30))
+        for i, t in enumerate(
+            ["PROVINSI DKI JAKARTA", f"NIK : {NIK}", "Nama : BUDI CONTOH", "Tempat/Tgl Lahir : JAKARTA, 12-03-1990"]
+        )
+    ]
+    monkeypatch.setattr(ocr_router, "read_lines", lambda img: mismatch)
+    body = ocr(client, kiosk, [FRONT]).json()
+    assert "nik_dob_mismatch" in body["warnings"] and body["returning"] is None

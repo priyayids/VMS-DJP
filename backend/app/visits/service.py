@@ -51,8 +51,9 @@ class RegisterIn(BaseModel):
     id_type: IdType
     id_number: str
     name: str
-    phone: str
-    email: str
+    phone: str | None = None
+    email: str | None = None
+    keep_contact: bool = False  # returning visitor kept the (masked) stored phone/email shown on the kiosk
     company: str = Field(max_length=255)
     purpose_id: int
     floor_id: int
@@ -68,13 +69,15 @@ class RegisterIn(BaseModel):
     face_photo: str | None = Field(default=None, max_length=1_500_000)  # base64 JPEG from the kiosk camera
 
     _name = field_validator("name")(lambda cls, v: validation.clean_name(v))
-    _phone = field_validator("phone")(lambda cls, v: validation.clean_phone(v))
-    _email = field_validator("email")(lambda cls, v: validation.clean_email(v))
+    _phone = field_validator("phone")(lambda cls, v: v and validation.clean_phone(v))
+    _email = field_validator("email")(lambda cls, v: v and validation.clean_email(v))
     _req = field_validator("company", "details")(lambda cls, v: _required(v))
 
     @model_validator(mode="after")
     def cross_field_rules(self) -> "RegisterIn":
         self.id_number = validation.clean_id_number(self.id_type, self.id_number)
+        if not self.keep_contact and not (self.phone and self.email):
+            raise ValueError("phone and email are required")
         if self.start_date < clock.today():
             raise ValueError("start_date is in the past")
         if self.end_date < self.start_date:
@@ -132,6 +135,10 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> tuple[VisitRe
         .with_for_update()
         .one_or_none()
     )
+    if body.keep_contact:
+        if visitor is None or not (visitor.phone and visitor.email):
+            raise HTTPException(422, "contact_required")
+        body.phone, body.email = visitor.phone, visitor.email
     new = {"name": body.name, "phone": body.phone, "email": body.email, "company_id": company.id}
     changed: list[str] = []
     if visitor is None:

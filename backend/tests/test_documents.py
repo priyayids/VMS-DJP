@@ -49,3 +49,10 @@ def test_face_photo_viewable_by_staff(client, db):
 
 def test_missing_document_404(client, db):
     assert client.get("/api/v1/documents/999999/file", headers=auth_header(make_user(db))).status_code == 404
+
+
+def test_permission_checked_before_file_existence(client, db):
+    d = doc(db, "ID_CARD")
+    storage.delete(d.storage_key)
+    r = client.get(f"/api/v1/documents/{d.id}/file", headers=auth_header(make_user(db, "SECURITY")))
+    assert r.status_code == 403  # not 404: an unpermitted user learns nothing about the file

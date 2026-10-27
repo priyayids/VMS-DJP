@@ -232,3 +232,26 @@ def test_face_photo_stored(client, db, kiosk, refs):
     visit = db.query(VisitRequest).filter_by(ticket_code=r.json()["ticket_code"]).one()
     face = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, kind="FACE_PHOTO").one()
     assert face.source == "CAMERA" and face.storage_key.startswith(f"visitors/{visit.visitor_id}/face_photo/")
+
+
+def test_keep_contact_uses_stored_phone_and_email(client, db, kiosk, refs):
+    from app.visitors.models import Visitor
+
+    client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs))
+    b = body(refs, keep_contact=True)
+    del b["phone"], b["email"]
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).status_code == 201
+    v = db.query(Visitor).filter_by(id_number="3174012345670001").one()
+    assert (v.phone, v.email) == ("081234567890", "budi@contoh.co.id")
+
+
+def test_keep_contact_for_unknown_visitor_rejected(client, kiosk, refs):
+    b = body(refs, keep_contact=True, id_number="3174012345679999")
+    del b["phone"], b["email"]
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).status_code == 422
+
+
+def test_phone_required_without_keep_contact(client, kiosk, refs):
+    b = body(refs)
+    del b["phone"]
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).status_code == 422
