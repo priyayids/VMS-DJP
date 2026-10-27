@@ -21,7 +21,7 @@ export const readCard = (body: { id_type: IdType; source: "SCANNER" | "CAMERA"; 
 export const companies = (q: string) => request<Ref[]>("GET", `/companies?q=${encodeURIComponent(q)}`, undefined, "kiosk");
 
 export interface RegisterBody {
-  id_type: IdType; id_number: string; name: string; phone: string; email: string; company: string;
+  id_type: IdType; id_number: string; name: string; phone?: string; email?: string; keep_contact: boolean; company: string;
   purpose_id: number; floor_id: number; start_date: string; end_date: string; details: string;
   document_number?: string | null; devices: { type: string; brand: string; purpose: string }[] | null;
   escort_staff_id: number | null; seksi_pkl_user_id: number | null; entry_mode: "SCAN" | "CAMERA" | "MANUAL";

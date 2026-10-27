@@ -5,7 +5,7 @@ import type { IdType } from "../../types";
 import { useAuth } from "../AdminApp";
 import { Avatar, Badge, Button, Card, Drawer, Field, fmtDate, fmtRange, KV, PageHeader, SearchInput, StatusBadge, Table, useToast } from "../ui";
 
-const ID_LABEL: Record<IdType, string> = { KTP: "KTP", SIM: "SIM", PASPOR: "Paspor" };
+const ID_LABEL: Record<IdType, string> = { KTP: "KTP", SIM: "SIM", NIP: "NIP", PASPOR: "Paspor", LAINNYA: "Lainnya" };
 
 function validate(v: Visitor) {
   const e: Record<string, string> = {};

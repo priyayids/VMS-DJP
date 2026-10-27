@@ -10,7 +10,9 @@ export function idNumberError(d: Draft): string | undefined {
   if (!v) return "err.required";
   if (d.idType === "KTP" && !/^\d{16}$/.test(digits(v))) return "err.nik";
   if (d.idType === "SIM" && !/^\d{14,16}$/.test(digits(v))) return "err.sim";
+  if (d.idType === "NIP" && !/^\d{18}$/.test(digits(v))) return "err.nip";
   if (d.idType === "PASPOR" && !/^[A-Z0-9]{6,9}$/i.test(v)) return "err.passport";
+  if (d.idType === "LAINNYA" && !/^[A-Z0-9-]{3,30}$/i.test(v.replace(/\s/g, ""))) return "err.other";
   return undefined;
 }
 
@@ -19,8 +21,10 @@ export function personalErrors(d: Draft): Errors {
   if (d.name.trim().length < 3) e.name = "err.name";
   const id = idNumberError(d);
   if (id) e.idNumber = id;
-  if (!/^08\d{7,12}$/.test(digits(d.phone).replace(/^62/, "0"))) e.phone = "err.phone";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email.trim())) e.email = "err.email";
+  if (!d.keepContact) {
+    if (!/^08\d{7,12}$/.test(digits(d.phone).replace(/^62/, "0"))) e.phone = "err.phone";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email.trim())) e.email = "err.email";
+  }
   if (!d.company.trim()) e.company = "err.required";
   return e;
 }

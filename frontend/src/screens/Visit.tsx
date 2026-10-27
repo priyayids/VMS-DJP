@@ -3,7 +3,7 @@ import { FileText, Handshake, MessageCircle, Plus, Wrench } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
 import { Chip, ErrorText, Field, NavFooter, OptionCard, Shell } from "../ui";
-import { floors, purposes } from "../prototype/mockApi";
+import { useOptions } from "../kioskData";
 import { hasErrors, visitErrors } from "../validation";
 import { today } from "../types";
 
@@ -12,6 +12,7 @@ const ICONS = [Handshake, Wrench, FileText, MessageCircle];
 export function Visit() {
   const t = useT();
   const { draft, update, next } = useFlow();
+  const { purposes, floors } = useOptions();
   const [tried, setTried] = useState(false);
   const [showDoc, setShowDoc] = useState(draft.docNumber !== "");
   const errors = tried ? visitErrors(draft) : {};
@@ -28,16 +29,16 @@ export function Visit() {
       <section>
         <h2 className="label">{t("visit.purpose")}</h2>
         <div className="grid2">
-          {purposes().map((p, i) => {
+          {purposes.map((p, i) => {
             const Icon = ICONS[i % ICONS.length];
             return (
               <OptionCard
                 key={p.id}
-                on={draft.purposeId === p.id}
-                onClick={() => update({ purposeId: p.id })}
+                on={draft.purposeId === String(p.id)}
+                onClick={() => update({ purposeId: String(p.id) })}
                 icon={<Icon size={36} strokeWidth={1.8} />}
-                title={p.label}
-                hint={p.hint}
+                title={p.name}
+                hint={p.description ?? undefined}
               />
             );
           })}
@@ -48,9 +49,9 @@ export function Visit() {
       <section>
         <h2 className="label">{t("visit.floor")}</h2>
         <div className="chips">
-          {floors().map((f) => (
-            <Chip key={f.id} on={draft.floorId === f.id} onClick={() => update({ floorId: f.id })}>
-              {f.label}
+          {floors.map((f) => (
+            <Chip key={f.id} on={draft.floorId === String(f.id)} onClick={() => update({ floorId: String(f.id) })}>
+              {f.name}
             </Chip>
           ))}
         </div>

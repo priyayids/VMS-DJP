@@ -24,6 +24,8 @@ const samples: Record<IdType, OcrResult> = {
   // Deliberately one digit short so the "please check" correction path is visible.
   SIM: { name: "SITI RAHMAWATI", idNumber: "1234567890123" },
   PASPOR: { name: "JOHN MILLER", idNumber: "X1234567" },
+  NIP: { name: "AGUS PRATAMA", idNumber: "198702112010011002" },
+  LAINNYA: { name: "TAMU", idNumber: "ABC123" },
 };
 
 export async function readCard(idType: IdType, succeed: boolean): Promise<OcrResult> {

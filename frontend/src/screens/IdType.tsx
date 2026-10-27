@@ -1,4 +1,4 @@
-import { Car, Globe, IdCard } from "lucide-react";
+import { Briefcase, Car, CreditCard, Globe, IdCard } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
 import { NavFooter, OptionCard, Shell } from "../ui";
@@ -7,7 +7,9 @@ import type { IdType as T } from "../types";
 const TYPES: { id: T; icon: typeof IdCard }[] = [
   { id: "KTP", icon: IdCard },
   { id: "SIM", icon: Car },
+  { id: "NIP", icon: Briefcase },
   { id: "PASPOR", icon: Globe },
+  { id: "LAINNYA", icon: CreditCard },
 ];
 
 export function IdType() {
@@ -16,7 +18,7 @@ export function IdType() {
 
   const pick = (id: T) => {
     // Switching card type invalidates whatever the previous card filled in.
-    if (draft.idType !== id) update({ idType: id, idNumber: "", name: "" });
+    if (draft.idType !== id) update({ idType: id, idNumber: "", name: "", documentToken: null, returning: null });
     go("scan");
   };
 

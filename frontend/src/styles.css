@@ -293,3 +293,32 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* kiosk not enrolled / server unreachable */
+.kiosk-blocked {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 16px;
+  padding: 80px;
+  color: var(--navy, #02275d);
+}
+.kiosk-blocked h1 { font-size: 56px; margin: 0; }
+.kiosk-blocked p { font-size: 30px; opacity: 0.75; margin: 0; }
+
+/* scanner status badge */
+.scan-badge { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 600; padding: 14px 24px;
+  border-radius: 999px; background: #e8f5ee; color: #156b3a; margin: 0; }
+.scan-badge.disconnected { background: #fff4e0; color: #8a5300; }
+.scan-badge.unreachable { background: #fdecec; color: #a12727; }
+/* card photo guide */
+.viewfinder.card-cam { aspect-ratio: 16 / 10; width: 100%; }
+.viewfinder.card-cam video { width: 100%; height: 100%; object-fit: cover; }
+.card-frame { position: absolute; inset: 14% 16%; border: 6px dashed #ffb822; border-radius: 28px;
+  box-shadow: 0 0 0 9999px rgba(2, 39, 93, 0.35); }
+.nocam.card-cam { display: grid; place-items: center; gap: 12px; padding: 60px; text-align: center; }
+.field-warn { outline: 4px solid #ffb822; }
+.notice.warn { background: #fff4e0; color: #8a5300; }
+.fast-lane { display: flex; align-items: center; justify-content: space-between; gap: 24px; border: 3px solid #ffb822; }
+.fast-lane h2 { margin: 0 0 6px; font-size: 32px; }
