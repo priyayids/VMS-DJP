@@ -61,18 +61,26 @@ def test_seksi_name_matched_and_unmatched(db, imported):
 def test_attendance_wib_and_repairs(db, imported):
     a1 = db.query(Attendance).filter_by(legacy_id=1).one()
     assert a1.checked_in_at == datetime(2026, 10, 20, 17, 30, tzinfo=UTC)
-    assert db.query(Attendance).filter_by(legacy_id=8).one().checked_out_at is None  # out before in
+    c8 = db.query(Attendance).filter_by(legacy_id=8).one()
+    assert c8.checked_out_at == c8.checked_in_at  # out before in: closed at check-in, never left "inside"
     assert (
         db.query(Attendance).filter_by(legacy_id=2).one().escort_staff_id
         == db.query(EscortStaff).filter_by(legacy_id=22).one().id
     )
     c = imported.counts["tbl_visitor_check"]
-    assert (c["in"], c["imported"], c["archived"]) == (8, 4, 4)
+    assert (c["in"], c["imported"], c["archived"]) == (10, 4, 6)
 
 
 def test_old_rows_archived_with_reason(db, imported):
     reasons = {a.legacy_id: a.reason for a in db.query(LegacyAttendanceArchive)}
-    assert reasons == {3: "no_ticket", 4: "orphan_ticket", 5: "no_checkin", 6: "extra_open"}
+    assert reasons == {
+        3: "no_ticket",
+        4: "orphan_ticket",
+        5: "no_checkin",
+        6: "extra_open",
+        9: "never_checked_out",
+        10: "no_ticket",
+    }
     old = db.query(LegacyAttendanceArchive).filter_by(legacy_id=3).one()
     assert old.visitor_id == db.query(Visitor).filter_by(id_number="3174012345670001").one().id  # NIK used as uuid
 
@@ -96,3 +104,25 @@ def test_visitor_uuid_matches_like_mysql(db, imported):
     """MySQL compared uuids case- and trailing-space-insensitively; 5 real visits depend on that."""
     survivor = db.query(Visitor).filter_by(id_number="3174012345670001").one()
     assert visit(db, 5).visitor_id == survivor.id
+
+
+def test_no_stale_legacy_visitor_shows_as_inside(db, imported):
+    """At cutover only entries of visits still valid may be open; the desk's 'inside' list is used in emergencies."""
+    open_visits = {a.visit_request_id for a in db.query(Attendance).filter_by(checked_out_at=None)}
+    assert open_visits == {visit(db, 3).id}
+
+
+def test_archive_fallback_only_for_numeric_refs(db, imported):
+    row = db.query(LegacyAttendanceArchive).filter_by(legacy_id=10).one()
+    assert row.visitor_id is None  # a non-numeric ref must not be stripped to digits and land on a real NIK
+
+
+def test_rerun_keeps_checkout_done_in_new_system(legacy_engine, db, imported):
+    from app.core import clock
+
+    a = db.query(Attendance).filter_by(legacy_id=7).one()
+    a.checked_out_at = clock.now()
+    db.flush()
+    import_all(legacy_engine, db, Report())
+    db.refresh(a)
+    assert a.checked_out_at is not None

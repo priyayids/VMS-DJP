@@ -1,6 +1,7 @@
 """vms-import: legacy MySQL dump + image folder -> new schema. Idempotent; all-or-nothing; reconciled."""
 
 import argparse
+import hashlib
 import shutil
 import sys
 from datetime import datetime
@@ -15,11 +16,22 @@ from app.legacy.report import ReconciliationError, Report
 from app.legacy.source import open_source
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def target_engine(url: str) -> Engine:
+    # hide_parameters: a failing statement's traceback must not print names and ID numbers
+    return create_engine(url, hide_parameters=True)
+
+
 def copy_media(copies: list[tuple[Path, str]], media_dir: Path) -> int:
     copied = 0
     for src, key in copies:
         dst = media_dir / key
-        if not dst.exists():
+        # An existing file only counts if it is this image: after a rehearsal DB reset the same key can belong
+        # to a different person, and a stale file must never stay attached to the new row.
+        if not dst.exists() or _sha256(dst) != _sha256(src):
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp = dst.with_suffix(".part")
             shutil.copyfile(src, tmp)
@@ -57,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     report_dir = args.report_dir or settings.media_dir / "import-reports" / datetime.now().strftime("%Y%m%d-%H%M%S")
-    target = create_engine(settings.migration_database_url)
+    target = target_engine(settings.migration_database_url)
     try:
         with open_source(args.dump, args.mysql_url) as src, Session(target) as db:
             report = run_import(src, db, args.media, settings.media_dir, args.dry_run)

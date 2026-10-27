@@ -161,3 +161,10 @@ INSERT INTO tbl_user_log VALUES
  (2,'l-2','2026-10-21 00:30:00','ghostuser','CHECK-IN','Visitor','Check-in visitor BUDI CONTOH.','2026-10-21 00:30:00','2026-10-21 00:30:00');
 INSERT INTO tbl_visit_request (id,uuid,visitor_uuid,company,ticket_number,start_date,end_date,visit_purpose,floor,details,status,created_at,updated_at) VALUES
  (5,'r-5','VU-1 ','PNI','TK5','2026-10-23 09:00:00','2026-10-23 09:00:00','p-1','f-1','x','Approved','2026-10-23 09:00:00','2026-10-23 09:00:00');
+INSERT INTO tbl_visitor VALUES
+ (6,'vu-6','KTP','3174012345670001','ORANG LAIN SAMA NOMOR',NULL,'PT Lain','081200000006',NULL,NULL,NULL,'2026-09-01 09:00:00','2026-09-01 09:00:00');
+INSERT INTO tbl_visit_request (id,uuid,visitor_uuid,company,ticket_number,start_date,end_date,visit_purpose,floor,details,status,created_at,updated_at) VALUES
+ (6,'r-6','vu-6','PT Lain','TK6','2026-09-01 09:00:00','2026-09-01 09:00:00','p-1','f-1','x','Approved','2026-09-01 09:00:00','2026-09-01 09:00:00');
+INSERT INTO tbl_visitor_check VALUES
+ (9,'c-9','vu-1','PT.PNI','abCD12ef34','p-1','s-21','2026-10-20 10:00:00',NULL,'2026-10-20 10:00:00','2026-10-20 10:00:00'),
+ (10,'c-10','x3174012345670001x','X',NULL,NULL,NULL,'2018-01-01 09:00:00',NULL,NULL,NULL);

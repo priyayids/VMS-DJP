@@ -3,6 +3,7 @@
 import hashlib
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.models import AuditEvent
 from app.cli import seed_defaults
+from app.core import clock
 from app.core.db import Base
 from app.core.normalize import normalize_id_number, normalize_phone, normalize_ticket
 from app.legacy import transform as t
@@ -51,6 +53,7 @@ class Ctx:
     visitor_by_uuid: dict[str, int] = field(default_factory=dict)
     visitor_by_number: dict[str, int] = field(default_factory=dict)
     visit_by_ticket: dict[str, int] = field(default_factory=dict)
+    visit_end: dict[int, date] = field(default_factory=dict)
     media_src: Path | None = None
     copies: list[tuple[Path, str]] = field(default_factory=list)  # (legacy file, storage key) to copy after commit
 
@@ -84,11 +87,11 @@ def import_users(ctx: Ctx) -> None:
             continue
         user = have.get(r["id"])
         if user is None:
-            user = AppUser(legacy_id=r["id"])
+            # Password and role only on creation: a rerun after go-live must not undo changes made in the new system.
+            # Legacy bcrypt hashes are kept; login upgrades them to argon2 (auth.security.needs_rehash).
+            user = AppUser(legacy_id=r["id"], password_hash=r["password"], role_id=roles[code])
             ctx.db.add(user)
-        # Legacy bcrypt hashes are kept; login upgrades them to argon2 (auth.security.needs_rehash).
         user.username, user.name = r["username"].strip(), " ".join(r["name"].split())
-        user.password_hash, user.role_id = r["password"], roles[code]
         ctx.db.flush()
         ctx.users_by_username[user.username.lower()] = user.id
         if code == "SEKSI_PKL":
@@ -126,28 +129,12 @@ def import_visitors(ctx: Ctx) -> None:
     for key, members in groups.items():
         # The most recently updated legacy row holds the freshest contact details.
         survivor = max(members, key=lambda r: (r["updated_at"], r["id"]))
-        kind = t.id_type(survivor["identity_type"])
         number = key[1] if isinstance(key, tuple) else None
-        visitor = have.get(survivor["id"])
-        if visitor is None and number:  # adopt a visitor registered in the new system with the same ID
-            visitor = ctx.db.query(Visitor).filter_by(id_type=kind, id_number=number, deleted_at=None).one_or_none()
-        if visitor is None:
-            visitor = Visitor()
-            ctx.db.add(visitor)
-        try:
-            valid = bool(number) and clean_id_number(kind, number) == number
-        except ValueError:
-            valid = False
-        visitor.legacy_id, visitor.id_type, visitor.id_number = survivor["id"], kind, number
-        visitor.name = " ".join((survivor["name"] or "(tanpa nama)").split())[:150]
-        visitor.phone = normalize_phone(survivor["phone_number"] or "") or None
-        visitor.email = (survivor["email"] or "").strip() or None
-        visitor.company_id = ctx.company(survivor["company"])
-        visitor.needs_review = not valid
-        ctx.db.flush()
-        if not valid:
-            ctx.report.note("tbl_visitor", survivor["id"], "needs_review_id")
+        same, others = [], []
         for r in members:
+            (same if r is survivor or _same_person(r["name"], survivor["name"]) else others).append(r)
+        visitor = _upsert_visitor(ctx, have, survivor, number)
+        for r in same:
             ctx.visitor_by_uuid[ref_key(r["uuid"])] = visitor.id
             ctx.report.outcome(
                 "tbl_visitor",
@@ -155,8 +142,43 @@ def import_visitors(ctx: Ctx) -> None:
                 r["id"],
                 None if r is survivor else "duplicate_id",
             )
+        # A shared number under a different name is junk or someone else's ID: never merge two people's histories.
+        for r in others:
+            own = _upsert_visitor(ctx, have, r, None)
+            ctx.visitor_by_uuid[ref_key(r["uuid"])] = own.id
+            ctx.report.note("tbl_visitor", r["id"], "id_shared_different_name")
+            ctx.report.outcome("tbl_visitor", "imported")
         if number:
             ctx.visitor_by_number[number] = visitor.id
+
+
+def _same_person(a: str | None, b: str | None) -> bool:
+    ka, kb = t.person_key(a or ""), t.person_key(b or "")
+    return bool(ka) and (ka == kb or t.match_person(a, {kb: 1}) == 1 or t.match_person(b, {ka: 1}) == 1)
+
+
+def _upsert_visitor(ctx: Ctx, have: dict[int, Any], row: Any, number: str | None) -> Visitor:
+    kind = t.id_type(row["identity_type"])
+    visitor = have.get(row["id"])
+    if visitor is None and number:  # adopt a visitor registered in the new system with the same ID
+        visitor = ctx.db.query(Visitor).filter_by(id_type=kind, id_number=number, deleted_at=None).one_or_none()
+    if visitor is None:
+        visitor = Visitor()
+        ctx.db.add(visitor)
+    try:
+        valid = bool(number) and clean_id_number(kind, number) == number
+    except ValueError:
+        valid = False
+    visitor.legacy_id, visitor.id_type, visitor.id_number = row["id"], kind, number
+    visitor.name = " ".join((row["name"] or "(tanpa nama)").split())[:150]
+    visitor.phone = normalize_phone(row["phone_number"] or "") or None
+    visitor.email = (row["email"] or "").strip() or None
+    visitor.company_id = ctx.company(row["company"])
+    visitor.needs_review = not valid
+    ctx.db.flush()
+    if not valid:
+        ctx.report.note("tbl_visitor", row["id"], "needs_review_id")
+    return visitor
 
 
 def import_visits(ctx: Ctx) -> None:
@@ -201,6 +223,7 @@ def import_visits(ctx: Ctx) -> None:
         ctx.db.query(VisitDevice).filter_by(visit_request_id=visit.id).delete()
         ctx.db.add_all(VisitDevice(visit_request_id=visit.id, **d) for d in t.devices(r["daftar_perangkat"]))
         ctx.visit_by_ticket[visit.ticket_code] = visit.id
+        ctx.visit_end[visit.id] = end
         ctx.report.outcome("tbl_visit_request", "imported")
 
 
@@ -220,29 +243,33 @@ def import_attendance(ctx: Ctx) -> None:
         else:
             linked.append((r, visit_id))
 
-    def open_after_repair(r: Any) -> bool:
-        return r["check_out_time"] is None or r["check_out_time"] < r["check_in_time"]
-
     # The new model allows one open entry per visit: the newest stays, older open rows go to the archive.
     newest_open: dict[int, int] = {}
     for r, visit_id in linked:
-        if open_after_repair(r):
+        if r["check_out_time"] is None:
             newest_open[visit_id] = max(newest_open.get(visit_id, 0), r["id"])
     have = ctx.existing(Attendance)
     for r, visit_id in linked:
-        if open_after_repair(r) and newest_open[visit_id] != r["id"]:
-            archive.append((r, "extra_open"))
-            continue
-        a = have.get(r["id"]) or Attendance(legacy_id=r["id"])
+        existing = have.get(r["id"])
+        if r["check_out_time"] is None and existing is None:
+            if newest_open[visit_id] != r["id"]:
+                archive.append((r, "extra_open"))
+                continue
+            # Never-closed entries of visits that ended before cutover would sit on the desk's "inside" list.
+            if ctx.visit_end[visit_id] < clock.today():
+                archive.append((r, "never_checked_out"))
+                continue
+        a = existing or Attendance(legacy_id=r["id"])
         ctx.db.add(a)
         a.visit_request_id, a.checked_in_at = (
             visit_id,
             r["check_in_time"].replace(tzinfo=t.WIB),
         )  # non-null: filtered above
-        a.checked_out_at = t.wib(r["check_out_time"])
         if r["check_out_time"] is not None and r["check_out_time"] < r["check_in_time"]:
-            a.checked_out_at = None
+            a.checked_out_at = a.checked_in_at  # inconsistent legacy row: closed, never reopened as "inside"
             ctx.report.note("tbl_visitor_check", r["id"], "repaired_checkout")
+        elif r["check_out_time"] is not None or existing is None or existing.checked_out_at is None:
+            a.checked_out_at = t.wib(r["check_out_time"])  # a check-out done in the new system is kept on rerun
         a.escort_staff_id = t.master_ref(r["accompanying_staff"], *staff)
         ctx.report.outcome("tbl_visitor_check", "imported")
     ctx.db.flush()
@@ -250,9 +277,9 @@ def import_attendance(ctx: Ctx) -> None:
     kept = {a.legacy_id: a for a in ctx.db.query(LegacyAttendanceArchive)}
     for r, reason in archive:
         ref = r["visitor_uuid"]
-        visitor_id = ctx.visitor_by_uuid.get(ref_key(ref)) or ctx.visitor_by_number.get(
-            normalize_id_number("KTP", ref or "")
-        )
+        visitor_id = ctx.visitor_by_uuid.get(ref_key(ref))
+        if visitor_id is None and (ref or "").strip().isdigit():  # old-system rows used the NIK itself as the ref
+            visitor_id = ctx.visitor_by_number.get(ref.strip())
         row = kept.get(r["id"]) or LegacyAttendanceArchive(legacy_id=r["id"])
         ctx.db.add(row)
         row.visitor_id, row.visitor_ref, row.ticket = visitor_id, ref, r["ticket_number"]

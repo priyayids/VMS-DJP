@@ -81,7 +81,7 @@ def test_dry_run_writes_nothing(legacy_engine, db, media):
     before = counts(db)
     report = run_import(legacy_engine, db, *media, dry_run=True)
     assert counts(db) == before and not media[1].exists()
-    assert report.counts["tbl_visit_request"]["imported"] == 4
+    assert report.counts["tbl_visit_request"]["imported"] == 5
 
 
 def test_reconciliation_holds(legacy_engine, db, media):
@@ -89,3 +89,19 @@ def test_reconciliation_holds(legacy_engine, db, media):
     assert report.check() is None
     for table, c in report.counts.items():
         assert c["in"] == c["imported"] + c["merged"] + c["archived"] + c["rejected"], table
+
+
+def test_stale_media_file_with_other_content_is_replaced(legacy_engine, db, media):
+    """A rehearsal DB reset reuses ids: an old file at the same key must never stay attached to the new row."""
+    src, dst = media
+    run_import(legacy_engine, db, src, dst)
+    card = db.query(VisitorDocument).filter_by(kind="ID_CARD").one()
+    (dst / card.storage_key).write_bytes(b"someone else's image")
+    run_import(legacy_engine, db, src, dst)
+    assert (dst / card.storage_key).read_bytes() == (src / "vu-1" / "ktp" / "card1.png").read_bytes()
+
+
+def test_target_engine_hides_sql_parameters():
+    from app.legacy.cli import target_engine
+
+    assert target_engine("postgresql+psycopg://x:y@127.0.0.1:1/z").hide_parameters is True

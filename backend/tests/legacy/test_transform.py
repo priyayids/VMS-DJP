@@ -86,4 +86,4 @@ def test_master_ref_uuid_then_numeric_id():
 
 def test_source_loads_fixture(legacy_engine):
     with legacy_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM tbl_visitor_check")).scalar() == 8
+        assert c.execute(text("SELECT count(*) FROM tbl_visitor_check")).scalar() == 10
