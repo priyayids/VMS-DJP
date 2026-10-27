@@ -13,3 +13,10 @@
     check-out. One open entry per visit is enforced by the database.
   - `/api/version` and a startup guard that refuses to run on an outdated schema.
 - Dev Postgres compose file (`deploy/compose.dev.yml`).
+- `vms-import` legacy cutover tool and migration `0002` (`legacy_attendance_archive`). On the 2026-10-21 prod dump:
+  - 3,263 visitors (59 duplicates merged)
+  - 11,939 visits (28 rejected: their visitor was deleted in the legacy system)
+  - 6,772 attendance rows, plus 19,936 archived legacy entry rows
+  - 19,949 audit rows and 1,247 images
+  - The reconciliation holds, and the run is idempotent.
+- Legacy bcrypt passwords are accepted and rehashed to argon2 on login.

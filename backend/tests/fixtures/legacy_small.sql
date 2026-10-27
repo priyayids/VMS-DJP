@@ -159,3 +159,5 @@ INSERT INTO tbl_visitor_check VALUES
 INSERT INTO tbl_user_log VALUES
  (1,'l-1','2026-10-20 08:01:00','pkl1','APPROVE','Visitor','Approve visit request BUDI CONTOH.','2026-10-20 08:01:00','2026-10-20 08:01:00'),
  (2,'l-2','2026-10-21 00:30:00','ghostuser','CHECK-IN','Visitor','Check-in visitor BUDI CONTOH.','2026-10-21 00:30:00','2026-10-21 00:30:00');
+INSERT INTO tbl_visit_request (id,uuid,visitor_uuid,company,ticket_number,start_date,end_date,visit_purpose,floor,details,status,created_at,updated_at) VALUES
+ (5,'r-5','VU-1 ','PNI','TK5','2026-10-23 09:00:00','2026-10-23 09:00:00','p-1','f-1','x','Approved','2026-10-23 09:00:00','2026-10-23 09:00:00');

@@ -24,6 +24,23 @@ The API refuses to start if the database is not at the latest migration. Run `al
 | `VMS_JWT_TTL_MINUTES` | `480` | one desk shift |
 | `VMS_TIMEZONE` | `Asia/Jakarta` | "today" and visit dates |
 
+## Legacy import (cutover tool)
+```bash
+uv run vms-import --dump backup_djp_YYYY_MM_DD.sql --media <legacy>/public/images/visitor [--dry-run]
+```
+- Loads the dump into a throwaway `mysql:5.7` container (tmpfs, removed afterwards). Use `--mysql-url` to read an
+  existing server instead.
+- Runs everything in one transaction. The import refuses to commit unless every source row is accounted for:
+  imported, merged, archived or rejected.
+- Safe to rerun: rows are upserted by `legacy_id`, audit rows are insert-only, and images are deduplicated by sha256.
+- The report goes to `media/import-reports/<timestamp>/`:
+  - `summary.md`
+  - `rows.csv` (legacy ids and reasons only)
+  - `company_merges.csv`
+- Legacy entry rows that can't link to a visit (the 2018–2020 system, orphan tickets) are kept in
+  `legacy_attendance_archive`.
+- Legacy bcrypt passwords keep working and are upgraded to argon2 on first login.
+
 ## Test and check
 ```bash
 uv run pytest            # needs the dev Postgres; creates and uses database vms_test

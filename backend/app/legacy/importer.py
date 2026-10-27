@@ -24,6 +24,12 @@ from app.visitors.router import resolve_company
 from app.visitors.validation import clean_id_number
 from app.visits.models import Attendance, VisitDevice, VisitRequest
 
+
+def ref_key(value: str | None) -> str:
+    """Legacy uuids were compared by MySQL case- and trailing-space-insensitively; match them the same way."""
+    return (value or "").strip().lower()
+
+
 ROLES = {"Super Administrator": "SUPER_ADMIN", "Seksi PKL": "SEKSI_PKL", "Security": "SECURITY"}
 MASTERS = {  # legacy table -> (model, name column, description column)
     "tbl_master_floor": (Floor, "floor", "description"),
@@ -102,7 +108,7 @@ def import_masters(ctx: Ctx) -> None:
             item.description = r[desc_col] if desc_col else None
             ctx.db.add(item)
             ctx.db.flush()
-            by_uuid[r["uuid"]], by_id[r["id"]] = item.id, item.id
+            by_uuid[ref_key(r["uuid"])], by_id[r["id"]] = item.id, item.id
             ctx.report.outcome(table, "imported")
         ctx.masters[table] = (by_uuid, by_id)
 
@@ -142,7 +148,7 @@ def import_visitors(ctx: Ctx) -> None:
         if not valid:
             ctx.report.note("tbl_visitor", survivor["id"], "needs_review_id")
         for r in members:
-            ctx.visitor_by_uuid[r["uuid"]] = visitor.id
+            ctx.visitor_by_uuid[ref_key(r["uuid"])] = visitor.id
             ctx.report.outcome(
                 "tbl_visitor",
                 "imported" if r is survivor else "merged",
@@ -159,7 +165,7 @@ def import_visits(ctx: Ctx) -> None:
     have = ctx.existing(VisitRequest)
     ref = {k: ctx.masters[f"tbl_master_{k}"] for k in ("visit_purpose", "floor", "accompanying_staff")}
     for r in rows:
-        visitor_id = ctx.visitor_by_uuid.get(r["visitor_uuid"])
+        visitor_id = ctx.visitor_by_uuid.get(ref_key(r["visitor_uuid"]))
         if visitor_id is None:
             ctx.report.outcome("tbl_visit_request", "rejected", r["id"], "missing_visitor")
             continue
@@ -244,7 +250,9 @@ def import_attendance(ctx: Ctx) -> None:
     kept = {a.legacy_id: a for a in ctx.db.query(LegacyAttendanceArchive)}
     for r, reason in archive:
         ref = r["visitor_uuid"]
-        visitor_id = ctx.visitor_by_uuid.get(ref) or ctx.visitor_by_number.get(normalize_id_number("KTP", ref or ""))
+        visitor_id = ctx.visitor_by_uuid.get(ref_key(ref)) or ctx.visitor_by_number.get(
+            normalize_id_number("KTP", ref or "")
+        )
         row = kept.get(r["id"]) or LegacyAttendanceArchive(legacy_id=r["id"])
         ctx.db.add(row)
         row.visitor_id, row.visitor_ref, row.ticket = visitor_id, ref, r["ticket_number"]
@@ -303,7 +311,7 @@ def import_documents(ctx: Ctx) -> None:
                 ctx.report.outcome("images", "rejected", r["id"], ref)
                 continue
             path = ctx.media_src / ref[0] / ref[1] / ref[2]
-            visitor_id = ctx.visitor_by_uuid.get(r["uuid"])
+            visitor_id = ctx.visitor_by_uuid.get(ref_key(r["uuid"]))
             if visitor_id is None or not path.is_file():
                 ctx.report.outcome("images", "rejected", r["id"], "missing_file")
                 continue

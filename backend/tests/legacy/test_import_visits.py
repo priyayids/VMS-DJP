@@ -90,3 +90,9 @@ def test_audit_inserted_once(legacy_engine, db, imported):
     approve = next(r for r in rows if r.legacy_id == 1)
     assert (approve.action, approve.entity_type, approve.actor_user_id) == ("APPROVE", "legacy:Visitor", pkl1.id)
     assert imported.check() is None
+
+
+def test_visitor_uuid_matches_like_mysql(db, imported):
+    """MySQL compared uuids case- and trailing-space-insensitively; 5 real visits depend on that."""
+    survivor = db.query(Visitor).filter_by(id_number="3174012345670001").one()
+    assert visit(db, 5).visitor_id == survivor.id

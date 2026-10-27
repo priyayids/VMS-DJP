@@ -81,7 +81,7 @@ def test_dry_run_writes_nothing(legacy_engine, db, media):
     before = counts(db)
     report = run_import(legacy_engine, db, *media, dry_run=True)
     assert counts(db) == before and not media[1].exists()
-    assert report.counts["tbl_visit_request"]["imported"] == 3
+    assert report.counts["tbl_visit_request"]["imported"] == 4
 
 
 def test_reconciliation_holds(legacy_engine, db, media):

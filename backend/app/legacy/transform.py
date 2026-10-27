@@ -74,6 +74,6 @@ def master_ref(raw: str | None, by_uuid: dict[str, int], by_id: dict[int, int]) 
     if not raw:
         return None
     raw = raw.strip()
-    if raw in by_uuid:
-        return by_uuid[raw]
+    if raw.lower() in by_uuid:  # keys are lowercased (importer.ref_key), as MySQL compared them
+        return by_uuid[raw.lower()]
     return by_id.get(int(raw)) if raw.isdigit() else None
