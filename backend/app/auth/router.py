@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.deps import Staff, current_staff, load_staff
-from app.auth.security import DUMMY_HASH, issue_token, verify_password
+from app.auth.security import DUMMY_HASH, hash_password, issue_token, needs_rehash, verify_password
 from app.core import clock
 from app.core.db import get_db
 from app.users.models import AppUser
@@ -50,6 +50,8 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
         db.commit()
         raise HTTPException(401, "bad_credentials")
     user.last_login_at = clock.now()
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(body.password)
     staff = load_staff(db, user)
     record(db, action="LOGIN", entity_type="user", entity_id=user.id, staff=staff)
     db.commit()

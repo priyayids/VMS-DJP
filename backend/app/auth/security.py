@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+import bcrypt
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -16,11 +17,23 @@ def hash_password(password: str) -> str:
     return _hasher.hash(password)
 
 
+_BCRYPT = ("$2a$", "$2b$", "$2y$")  # hashes imported from the legacy system
+
+
 def verify_password(password_hash: str, password: str) -> bool:
+    if password_hash.startswith(_BCRYPT):
+        try:
+            return bcrypt.checkpw(password.encode(), password_hash.replace("$2y$", "$2b$", 1).encode())
+        except ValueError:
+            return False
     try:
         return _hasher.verify(password_hash, password)
     except (VerificationError, InvalidHashError):
         return False
+
+
+def needs_rehash(password_hash: str) -> bool:
+    return password_hash.startswith(_BCRYPT) or _hasher.check_needs_rehash(password_hash)
 
 
 def issue_token(user_id: int) -> str:

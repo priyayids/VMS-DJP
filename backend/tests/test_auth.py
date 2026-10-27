@@ -113,3 +113,24 @@ def test_token_expiry_uses_app_clock(client, db, monkeypatch):
     real_now = clock.now
     monkeypatch.setattr(clock, "now", lambda: real_now() + timedelta(hours=9))
     assert client.get("/api/v1/auth/me", headers=h).json()["detail"] == "invalid_token"
+
+
+def test_legacy_bcrypt_login_rehashes_to_argon2(client, db):
+    import bcrypt
+
+    u = make_user(db)
+    u.password_hash = bcrypt.hashpw(b"old-pass-123", bcrypt.gensalt(10)).decode().replace("$2b$", "$2a$")
+    db.flush()
+    r = client.post("/api/v1/auth/login", json={"username": u.username, "password": "old-pass-123"})
+    assert r.status_code == 200
+    db.refresh(u)
+    assert u.password_hash.startswith("$argon2")
+
+
+def test_legacy_bcrypt_wrong_password_401(client, db):
+    import bcrypt
+
+    u = make_user(db)
+    u.password_hash = bcrypt.hashpw(b"old-pass-123", bcrypt.gensalt(4)).decode()
+    db.flush()
+    assert client.post("/api/v1/auth/login", json={"username": u.username, "password": "nope"}).status_code == 401
