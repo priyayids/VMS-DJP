@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
+import { LangContext, translate, type Lang } from "./i18n";
+import { FlowContext, ORDER, type Flow } from "./flow";
+import { emptyDraft, type Draft, type Screen } from "./types";
+import { Saver } from "./screens/Saver";
+import { IdType } from "./screens/IdType";
+import { Scan } from "./screens/Scan";
+import { Personal } from "./screens/Personal";
+import { Photo } from "./screens/Photo";
+import { Visit } from "./screens/Visit";
+import { Devices } from "./screens/Devices";
+import { Review } from "./screens/Review";
+import { Ticket } from "./screens/Ticket";
+
+const W = 1080;
+const H = 1920;
+const IDLE_MS = 90_000;
+const IDLE_GRACE_S = 15;
+
+const SCREENS: Record<Screen, () => React.JSX.Element> = {
+  saver: Saver,
+  idType: IdType,
+  scan: Scan,
+  personal: Personal,
+  photo: Photo,
+  visit: Visit,
+  devices: Devices,
+  review: Review,
+  ticket: Ticket,
+};
+
+// Scale the fixed 1080×1920 kiosk canvas to fit any monitor; on the real kiosk scale is 1.
+function useStageScale() {
+  const calc = () => Math.min(window.innerWidth / W, window.innerHeight / H);
+  const [scale, setScale] = useState(calc);
+  useLayoutEffect(() => {
+    const on = () => setScale(calc());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return scale;
+}
+
+function transition(fn: () => void) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return fn();
+  document.startViewTransition(() => flushSync(fn));
+}
+
+export default function App() {
+  const scale = useStageScale();
+  const [lang, setLang] = useState<Lang>("id");
+  const [screen, setScreen] = useState<Screen>("saver");
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [fromReview, setFromReview] = useState(false);
+  const [ocrFilled, setOcrFilled] = useState(false);
+  const [returningName, setReturningName] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [idleLeft, setIdleLeft] = useState<number | null>(null);
+
+  const update = useCallback((patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch })), []);
+
+  const go = useCallback(
+    (s: Screen) =>
+      transition(() => {
+        setFromReview((prev) => (s === "review" ? false : screen === "review" ? true : prev));
+        setScreen(s);
+      }),
+    [screen],
+  );
+
+  // Wipes every trace of the visitor (draft incl. photo data URL, OCR flags, ticket) — next visitor starts clean.
+  const reset = useCallback(
+    () =>
+      transition(() => {
+        setDraft(emptyDraft());
+        setFromReview(false);
+        setOcrFilled(false);
+        setReturningName(null);
+        setTicket(null);
+        setIdleLeft(null);
+        setLang("id");
+        setScreen("saver");
+      }),
+    [],
+  );
+
+  const next = useCallback(() => {
+    if (fromReview) return go("review");
+    go(ORDER[ORDER.indexOf(screen) + 1] ?? "review");
+  }, [fromReview, go, screen]);
+
+  const back = useCallback(() => {
+    if (fromReview) return go("review");
+    const i = ORDER.indexOf(screen);
+    i <= 0 ? reset() : go(ORDER[i - 1]);
+  }, [fromReview, go, reset, screen]);
+
+  // Idle detection: any touch/key restarts the timer; the saver and ticket screens manage themselves.
+  useEffect(() => {
+    if (screen === "saver" || screen === "ticket") return;
+    let timer = setTimeout(() => setIdleLeft(IDLE_GRACE_S), IDLE_MS);
+    const activity = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdleLeft(IDLE_GRACE_S), IDLE_MS);
+    };
+    const events = ["pointerdown", "keydown", "input"] as const;
+    events.forEach((e) => window.addEventListener(e, activity, true));
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, activity, true));
+    };
+  }, [screen]);
+
+  useEffect(() => {
+    if (idleLeft === null) return;
+    if (idleLeft <= 0) return reset();
+    const id = setTimeout(() => setIdleLeft(idleLeft - 1), 1000);
+    return () => clearTimeout(id);
+  }, [idleLeft, reset]);
+
+  const flow: Flow = useMemo(
+    () => ({
+      draft, update, go, next, back, reset, fromReview,
+      ocrFilled, setOcrFilled, returningName, setReturningName, ticket, setTicket,
+    }),
+    [draft, update, go, next, back, reset, fromReview, ocrFilled, returningName, ticket],
+  );
+
+  const Current = SCREENS[screen];
+  const t = (k: string, v?: Record<string, number>) => translate(lang, k, v);
+
+  return (
+    <LangContext.Provider value={{ lang, setLang }}>
+      <FlowContext.Provider value={flow}>
+        <div className="viewport">
+          <div className="stage" style={{ width: W, height: H, transform: `translate(-50%, -50%) scale(${scale})` }}>
+            <Current key={screen} />
+            {idleLeft !== null && (
+              <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="idle-title">
+                <div className="modal">
+                  <div className="idle-count">{idleLeft}</div>
+                  <h2 id="idle-title">{t("idle.title")}</h2>
+                  <p>{t("idle.sub", { s: idleLeft })}</p>
+                  <div className="modal-actions">
+                    <button className="btn ghost" onClick={reset}>{t("idle.end")}</button>
+                    <button className="btn primary" onClick={() => setIdleLeft(null)} autoFocus>{t("idle.stay")}</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div className="proto-badge">{t("proto.badge")}</div>
+          </div>
+        </div>
+      </FlowContext.Provider>
+    </LangContext.Provider>
+  );
+}

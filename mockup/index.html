@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>DJP VMS concept</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* from djponline.pajak.go.id CSS + logo */
+  --navy-900:#052240; --navy-800:#02275d; --navy-700:#093b6e; --blue-600:#0e5bae;
+  --yellow-500:#ffb822; --yellow-600:#fbaa00; --yellow-logo:#eebd19;
+  --gray-50:#f7f8fa; --gray-100:#ebecf1; --gray-300:#cccccc; --text:#212529; --muted:#5b6475;
+  --ok:#1a7f4e; --radius-card:16px; --radius-btn:12px;
+  --shadow-card:0 4px 20px rgba(0,0,0,.07); --shadow-lift:0 10px 30px rgba(2,39,93,.14);
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:Poppins,sans-serif;color:var(--text);background:#fff;width:1080px;height:1920px;overflow:hidden}
+.screen{display:none;width:1080px;height:1920px;position:relative}
+:target,.screen.default{display:flex}
+:target ~ .default{display:none}
+
+/* ---------- screensaver ---------- */
+#saver{flex-direction:column;align-items:center;background:linear-gradient(180deg,#fff 0%,var(--gray-50) 100%);overflow:hidden}
+.waves{position:absolute;inset:auto 0 0 0;height:900px;opacity:.9}
+.waves path{fill:none;stroke:var(--yellow-logo);stroke-width:3;stroke-linecap:round;stroke-dasharray:14 22;animation:flow 18s linear infinite}
+.waves path:nth-child(2){stroke:var(--blue-600);opacity:.25;animation-duration:26s}
+@keyframes flow{to{stroke-dashoffset:-720}}
+.topbar{width:100%;display:flex;justify-content:space-between;align-items:center;padding:64px 80px 0}
+.topbar img{height:96px}
+.clock{text-align:right;color:var(--navy-800)}
+.clock b{font-size:56px;font-weight:600;letter-spacing:-1px;display:block;line-height:1}
+.clock span{font-size:24px;color:var(--muted)}
+.lang{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
+.lang i{font-style:normal;font-size:20px;font-weight:600;padding:8px 18px;border-radius:999px;border:2px solid var(--gray-100);color:var(--muted)}
+.lang i.on{background:var(--navy-800);border-color:var(--navy-800);color:#fff}
+.hero{margin-top:300px;text-align:center;z-index:1}
+.hero small{display:block;font-size:30px;color:var(--muted);font-weight:500}
+.hero h1{font-size:76px;line-height:1.1;font-weight:700;color:var(--navy-800);margin-top:16px}
+.hero h1 em{font-style:normal;color:var(--blue-600)}
+.cta{margin-top:120px;position:relative;z-index:1}
+.cta button{font:inherit;font-size:40px;font-weight:700;color:var(--navy-800);background:var(--yellow-500);border:0;border-radius:999px;padding:44px 96px;box-shadow:0 12px 30px rgba(255,184,34,.45);position:relative}
+.cta button::before,.cta button::after{content:"";position:absolute;inset:0;border-radius:inherit;border:3px solid var(--yellow-500);animation:ring 2.4s ease-out infinite}
+.cta button::after{animation-delay:1.2s}
+@keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.25,1.6);opacity:0}}
+.hint{margin-top:56px;font-size:28px;color:var(--muted);display:flex;gap:16px;align-items:center;z-index:1}
+.hint .chip{font-weight:600;color:var(--navy-700);background:#fff;border:2px solid var(--gray-100);border-radius:12px;padding:6px 16px}
+
+/* ---------- form shell ---------- */
+.form{flex-direction:column;background:var(--gray-50)}
+.head{background:#fff;padding:40px 64px 32px;box-shadow:0 1px 0 var(--gray-100)}
+.head .row{display:flex;justify-content:space-between;align-items:center}
+.head img{height:64px}
+.head .lang{margin:0}
+.steps{display:flex;gap:12px;margin-top:40px}
+.steps div{flex:1}
+.steps .bar{height:8px;border-radius:8px;background:var(--gray-100);overflow:hidden}
+.steps .done .bar,.steps .now .bar{background:var(--navy-800)}
+.steps .now .bar{background:linear-gradient(90deg,var(--navy-800) 55%,var(--gray-100) 55%)}
+.steps p{font-size:20px;margin-top:12px;color:var(--muted);font-weight:500}
+.steps .now p,.steps .done p{color:var(--navy-800);font-weight:600}
+.body{flex:1;padding:56px 64px;display:flex;flex-direction:column;gap:28px}
+.body h2{font-size:48px;color:var(--navy-800);font-weight:700}
+.body .sub{font-size:24px;color:var(--muted);margin-top:-16px}
+.card{background:#fff;border-radius:var(--radius-card);box-shadow:var(--shadow-card);padding:36px 40px}
+.welcome{display:flex;gap:24px;align-items:center;background:#eef5ff;border:2px solid #cfe1f7;border-radius:var(--radius-card);padding:24px 32px;font-size:24px;color:var(--navy-700)}
+.welcome b{font-weight:600}
+.field{margin-bottom:28px}
+.field:last-child{margin-bottom:0}
+.field label{display:flex;justify-content:space-between;align-items:center;font-size:22px;font-weight:600;color:var(--navy-800);margin-bottom:10px}
+.badge{font-size:17px;font-weight:600;color:#8a5a00;background:#fff4dc;border-radius:999px;padding:4px 14px}
+.input{height:88px;border:2px solid var(--gray-300);border-radius:var(--radius-btn);display:flex;align-items:center;padding:0 28px;font-size:30px;background:#fff;justify-content:space-between}
+.input.ocr{border-color:var(--yellow-500);background:#fffcf3}
+.input.focus{border-color:var(--blue-600);box-shadow:0 0 0 6px rgba(14,91,174,.15)}
+.input .edit{font-size:20px;font-weight:600;color:var(--blue-600)}
+.input.empty{color:#9aa1ad}
+.caret{display:inline-block;width:3px;height:36px;background:var(--blue-600);vertical-align:middle;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.foot{padding:32px 64px 48px;background:#fff;box-shadow:0 -1px 0 var(--gray-100);display:flex;gap:24px}
+.btn{font:inherit;height:104px;border-radius:var(--radius-btn);font-size:30px;font-weight:700;border:0;transition:transform .12s,box-shadow .12s}
+.btn:active{transform:scale(.98)}
+.btn.ghost{flex:0 0 280px;background:#fff;border:2px solid var(--gray-300);color:var(--navy-800)}
+.btn.primary{flex:1;background:var(--yellow-500);color:var(--navy-800);box-shadow:0 8px 20px rgba(255,184,34,.35)}
+
+/* purpose step */
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.opt{background:#fff;border:2px solid var(--gray-100);border-radius:var(--radius-card);padding:28px;box-shadow:var(--shadow-card);transition:transform .15s,box-shadow .15s,border-color .15s;min-height:150px}
+.opt .ico{width:56px;height:56px;border-radius:14px;background:#eef5ff;display:grid;place-items:center;font-size:30px;margin-bottom:16px}
+.opt b{display:block;font-size:26px;color:var(--navy-800);font-weight:600}
+.opt span{font-size:19px;color:var(--muted)}
+.opt.sel{border-color:var(--navy-800);box-shadow:var(--shadow-lift);transform:translateY(-3px);position:relative}
+.opt.sel::after{content:"✓";position:absolute;top:20px;right:22px;width:40px;height:40px;border-radius:50%;background:var(--navy-800);color:#fff;display:grid;place-items:center;font-size:22px}
+.chips{display:flex;flex-wrap:wrap;gap:16px}
+.chips i{font-style:normal;font-size:26px;font-weight:600;padding:20px 34px;border-radius:999px;background:#fff;border:2px solid var(--gray-300);color:var(--navy-800)}
+.chips i.on{background:var(--navy-800);border-color:var(--navy-800);color:#fff}
+.lbl{font-size:24px;font-weight:600;color:var(--navy-800);margin-bottom:-12px}
+
+/* ticket */
+#ticket{flex-direction:column;align-items:center;background:linear-gradient(180deg,#fff,var(--gray-50))}
+.check{margin-top:280px;width:160px;height:160px;border-radius:50%;background:var(--ok);display:grid;place-items:center}
+.check svg{width:84px}
+.check path{stroke:#fff;stroke-width:10;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:120;animation:draw .6s .2s ease-out both}
+@keyframes draw{from{stroke-dashoffset:120}to{stroke-dashoffset:0}}
+#ticket h2{font-size:56px;color:var(--navy-800);margin-top:56px}
+#ticket .sub{font-size:28px;color:var(--muted);margin-top:12px}
+.tk{margin-top:72px;background:#fff;border-radius:24px;box-shadow:var(--shadow-lift);padding:48px 88px;text-align:center;border-top:10px solid var(--yellow-500)}
+.tk small{font-size:24px;color:var(--muted);font-weight:500}
+.tk b{display:block;font-size:84px;letter-spacing:10px;color:var(--navy-800);font-weight:700;margin-top:8px;font-variant-numeric:tabular-nums}
+.next{margin-top:64px;font-size:30px;color:var(--navy-700);font-weight:500;text-align:center;max-width:760px}
+.count{margin-top:auto;margin-bottom:96px;display:flex;align-items:center;gap:20px;font-size:24px;color:var(--muted)}
+.ring{width:56px;height:56px}
+.ring circle{fill:none;stroke-width:6}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section id="data" class="screen form">
+  <div class="head">
+    <div class="row"><img src="logo-djp.png" alt="DJP"><div class="lang"><i class="on">ID</i><i>EN</i></div></div>
+    <div class="steps"><div class="done"><div class="bar"></div><p>Identitas</p></div><div class="now"><div class="bar"></div><p>Data Diri</p></div><div><div class="bar"></div><p>Kunjungan</p></div><div><div class="bar"></div><p>Selesai</p></div></div>
+  </div>
+  <div class="body">
+    <h2>Periksa data Anda</h2>
+    <p class="sub">Data diambil dari KTP. Sentuh kolom untuk mengubah jika ada yang keliru.</p>
+    <div class="welcome">👋 <span>Selamat datang kembali, <b>Budi</b>. Data kontak sudah kami isikan.</span></div>
+    <div class="card">
+      <div class="field"><label>Nama lengkap <span class="badge">dari KTP · periksa</span></label><div class="input ocr">BUDI SANTOSO <span class="edit">Ubah</span></div></div>
+      <div class="field"><label>NIK <span class="badge">dari KTP · periksa</span></label><div class="input focus"><span>3174 0123 4567 0001<span class="caret"></span></span><span class="edit">16 digit</span></div></div>
+      <div class="field"><label>Nomor HP</label><div class="input">0812 3456 7890</div></div>
+      <div class="field"><label>Email</label><div class="input">budi.santoso@contoh.co.id</div></div>
+      <div class="field"><label>Instansi / Perusahaan</label><div class="input">PT Contoh Sejahtera</div></div>
+    </div>
+  </div>
+  <div class="foot"><button class="btn ghost">‹ Kembali</button><button class="btn primary">Lanjut ›</button></div>
+</section>
+
+<section id="purpose" class="screen form">
+  <div class="head">
+    <div class="row"><img src="logo-djp.png" alt="DJP"><div class="lang"><i class="on">ID</i><i>EN</i></div></div>
+    <div class="steps"><div class="done"><div class="bar"></div><p>Identitas</p></div><div class="done"><div class="bar"></div><p>Data Diri</p></div><div class="now"><div class="bar"></div><p>Kunjungan</p></div><div><div class="bar"></div><p>Selesai</p></div></div>
+  </div>
+  <div class="body">
+    <h2>Tujuan kunjungan</h2>
+    <p class="sub">Pilih yang paling sesuai.</p>
+    <div class="grid">
+      <div class="opt sel"><div class="ico">🤝</div><b>Rapat / Pertemuan</b><span>Dengan pegawai DJP</span></div>
+      <div class="opt"><div class="ico">🛠️</div><b>Pekerjaan Teknis</b><span>Vendor / pemeliharaan</span></div>
+      <div class="opt"><div class="ico">📄</div><b>Pengantaran Dokumen</b><span>Surat / berkas</span></div>
+      <div class="opt"><div class="ico">💬</div><b>Lainnya</b><span>Jelaskan di keperluan</span></div>
+    </div>
+    <p class="lbl">Lantai tujuan</p>
+    <div class="chips"><i>Lantai 1</i><i class="on">Lantai 3</i><i>Lantai 5</i><i>Data Center</i></div>
+    <p class="lbl">Tanggal kunjungan</p>
+    <div class="chips"><i class="on">Hari ini · 26 Okt</i><i>Beberapa hari…</i></div>
+  </div>
+  <div class="foot"><button class="btn ghost">‹ Kembali</button><button class="btn primary">Lanjut ›</button></div>
+</section>
+
+<section id="ticket" class="screen">
+  <div class="check"><svg viewBox="0 0 84 84"><path d="M18 44 L36 60 L66 26"/></svg></div>
+  <h2>Pendaftaran berhasil</h2>
+  <p class="sub">Simpan nomor tiket Anda</p>
+  <div class="tk"><small>NOMOR TIKET</small><b>K7Q2-9XMA</b></div>
+  <p class="next">Tunjukkan nomor ini kepada <b>petugas keamanan</b> di meja resepsionis untuk check-in.</p>
+  <div class="count"><svg class="ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="#ebecf1"/><circle cx="28" cy="28" r="24" stroke="#02275d" stroke-dasharray="151" stroke-dashoffset="50" transform="rotate(-90 28 28)"/></svg>Kembali ke layar awal dalam 20 detik · <b style="color:#02275d">Selesai</b></div>
+</section>
+
+<section id="saver" class="screen default">
+  <svg class="waves" viewBox="0 0 1080 900" preserveAspectRatio="none">
+    <path d="M-40 520 C 220 380, 420 700, 700 520 S 1000 420, 1140 560"/>
+    <path d="M-40 700 C 260 600, 460 860, 760 700 S 1020 620, 1140 740"/>
+  </svg>
+  <div class="topbar">
+    <img src="logo-djp.png" alt="Kementerian Keuangan · DJP">
+    <div class="clock"><b>10:24</b><span>Senin, 26 Oktober 2026</span><div class="lang"><i class="on">ID</i><i>EN</i></div></div>
+  </div>
+  <div class="hero"><small>Selamat Datang di</small><h1>Direktorat Jenderal<br><em>Pajak</em></h1></div>
+  <div class="cta"><button>Sentuh untuk mulai kunjungan</button></div>
+  <p class="hint">Siapkan <span class="chip">KTP</span><span class="chip">SIM</span><span class="chip">Paspor</span></p>
+</section>
+
+</body>
+</html>

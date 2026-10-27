@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState } from "react";
+import { Camera, CameraOff, RotateCcw } from "lucide-react";
+import { useT } from "../i18n";
+import { useFlow } from "../flow";
+import { NavFooter, Shell } from "../ui";
+
+type CamState = "starting" | "live" | "unavailable";
+
+function samplePhoto(name: string) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 480;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#dbe7f5";
+  g.fillRect(0, 0, 480, 480);
+  g.fillStyle = "#02275d";
+  g.font = "600 180px Poppins, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(name.split(/\s+/).map((w) => w[0] ?? "").join("").slice(0, 2) || "?", 240, 250);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+export function Photo() {
+  const t = useT();
+  const { draft, update, next } = useFlow();
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const [cam, setCam] = useState<CamState>("starting");
+  const [count, setCount] = useState(0);
+  const [tried, setTried] = useState(false);
+
+  const stop = () => {
+    stream.current?.getTracks().forEach((tr) => tr.stop());
+    stream.current = null;
+  };
+
+  const mounted = useRef(false);
+
+  const start = async () => {
+    setCam("starting");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 1280, height: 960 } });
+      if (!mounted.current) return s.getTracks().forEach((tr) => tr.stop()); // screen left while permission was pending
+      stop(); // two overlapping starts (StrictMode, fast retake) must not leave an orphan stream
+      stream.current = s;
+      if (video.current) video.current.srcObject = s;
+      setCam("live");
+    } catch {
+      if (mounted.current) setCam("unavailable");
+    }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    if (!draft.photo) start();
+    return () => {
+      mounted.current = false;
+      stop(); // camera must never stay on after leaving this screen
+    };
+  }, []);
+
+  // The <video> remounts after a retake, so (re)attach the stream whenever it is visible.
+  useEffect(() => {
+    if (cam === "live" && !draft.photo && video.current && stream.current) video.current.srcObject = stream.current;
+  }, [cam, draft.photo]);
+
+  useEffect(() => {
+    if (count === 0) return;
+    const id = setTimeout(() => {
+      if (count > 1) return setCount(count - 1);
+      setCount(0);
+      const v = video.current!;
+      const c = document.createElement("canvas");
+      const side = Math.min(v.videoWidth, v.videoHeight);
+      c.width = c.height = 480;
+      const g = c.getContext("2d")!;
+      g.translate(480, 0);
+      g.scale(-1, 1); // store what the visitor saw (mirrored preview)
+      g.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, 480, 480);
+      update({ photo: c.toDataURL("image/jpeg", 0.85) });
+      stop();
+    }, 800);
+    return () => clearTimeout(id);
+  }, [count, update]);
+
+  const retake = () => {
+    update({ photo: null });
+    start();
+  };
+
+  const submit = () => {
+    setTried(true);
+    if (draft.photo) next();
+  };
+
+  return (
+    <Shell screen="photo" title={t("photo.title")} sub={t("photo.sub")} footer={<NavFooter onNext={submit} />}>
+      <div className="photo-stage">
+        <div className={`viewfinder${draft.photo ? " captured" : ""}${tried && !draft.photo ? " invalid" : ""}`}>
+          {draft.photo ? (
+            <img src={draft.photo} alt="" />
+          ) : cam === "unavailable" ? (
+            <div className="nocam">
+              <CameraOff size={88} strokeWidth={1.4} />
+              <b>{t("photo.noCam")}</b>
+              <span>{t("photo.noCamSub")}</span>
+            </div>
+          ) : (
+            <>
+              <video ref={video} autoPlay playsInline muted />
+              <div className="oval" />
+              {count > 0 && <div className="countdown" key={count}>{count}</div>}
+            </>
+          )}
+        </div>
+        {draft.photo ? (
+          <button className="btn ghost wide" onClick={retake}>
+            <RotateCcw size={32} /> {t("photo.retake")}
+          </button>
+        ) : cam === "unavailable" ? (
+          <button className="btn proto" onClick={() => update({ photo: samplePhoto(draft.name) })}>
+            {t("photo.protoFake")}
+          </button>
+        ) : (
+          <button className="btn shutter" disabled={cam !== "live" || count > 0} onClick={() => setCount(3)}>
+            <Camera size={40} /> {t("photo.take")}
+          </button>
+        )}
+      </div>
+    </Shell>
+  );
+}
