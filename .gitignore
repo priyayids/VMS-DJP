@@ -21,3 +21,4 @@ captures/
 samples/
 out/
 !deploy/db-init/*.sql
+!backend/tests/fixtures/*.sql
