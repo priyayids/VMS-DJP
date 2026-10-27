@@ -2,12 +2,14 @@ from collections.abc import Iterator
 from datetime import datetime
 from functools import lru_cache
 
-from sqlalchemy import DateTime, Engine, create_engine, func
+from sqlalchemy import BigInteger, DateTime, Engine, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 
 class Base(DeclarativeBase):
-    pass
+    # Every integer column (ids, foreign keys) is bigint: changing that after the legacy import would mean
+    # rewriting every key on live data.
+    type_annotation_map = {int: BigInteger}
 
 
 class Timestamps:

@@ -31,6 +31,8 @@ def normalize_phone(raw: str) -> str:
 def mask_id(value: str | None) -> str:
     if not value:
         return "–"
+    if len(value) <= 4:
+        return "••••"
     keep = 4 if len(value) > 8 else 2  # short IDs (passports) would be fully visible with 4+4
     return f"{value[:keep]} •••• {value[-keep:]}"
 

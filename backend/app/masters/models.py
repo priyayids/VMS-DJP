@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, String, Text
+from sqlalchemy import BigInteger, Identity, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps
@@ -7,7 +7,7 @@ from app.core.db import Base, Timestamps
 class MasterItem(Timestamps):
     """Shared shape of every master list. Items are deactivated, never deleted, so history keeps its labels."""
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     active: Mapped[bool] = mapped_column(default=True)

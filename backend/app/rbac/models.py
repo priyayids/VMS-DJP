@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Identity, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps
@@ -6,7 +6,7 @@ from app.core.db import Base, Timestamps
 
 class Role(Timestamps, Base):
     __tablename__ = "role"
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     code: Mapped[str] = mapped_column(String(50), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     is_system: Mapped[bool] = mapped_column(default=False)

@@ -7,7 +7,7 @@ from app.auth.deps import Staff
 from app.core.db import get_db
 from app.rbac.deps import require
 from app.rbac.models import Role, RolePermission
-from app.rbac.permissions import LOCKED_PERMISSIONS, PERMISSIONS
+from app.rbac.permissions import LOCKED_PERMISSIONS, PERMISSIONS, SYSTEM_ROLE
 
 router = APIRouter(tags=["roles"])
 
@@ -36,6 +36,12 @@ class RoleOut(BaseModel):
     permissions: list[str]
 
 
+def guard_grants(staff: Staff, granted: set[str]) -> None:
+    """A role manager cannot hand out permissions they don't hold (no self-escalation)."""
+    if staff.role_code != SYSTEM_ROLE and not granted <= staff.permissions:
+        raise HTTPException(403, "cannot_grant_unheld")
+
+
 def role_out(db: Session, role: Role) -> RoleOut:
     perms = sorted(p for (p,) in db.query(RolePermission.permission_code).filter_by(role_id=role.id))
     return RoleOut(id=role.id, code=role.code, name=role.name, is_system=role.is_system, permissions=perms)
@@ -55,6 +61,7 @@ def list_roles(db: Session = Depends(get_db)) -> list[RoleOut]:
 def create_role(
     body: RoleCreate, staff: Staff = Depends(require("role.manage")), db: Session = Depends(get_db)
 ) -> RoleOut:
+    guard_grants(staff, set(body.permissions))
     if db.query(Role).filter_by(code=body.code).first():
         raise HTTPException(409, "role_code_taken")
     role = Role(code=body.code, name=body.name)
@@ -80,11 +87,14 @@ def update_role(
     role = db.get(Role, role_id)
     if role is None:
         raise HTTPException(404, "not_found")
+    if role.is_system and staff.role_code != SYSTEM_ROLE:
+        raise HTTPException(403, "system_role_required")
     new = set(body.permissions)
     # Without these the system role could remove the last way to manage users and roles: a permanent lockout.
     if role.is_system and not new >= LOCKED_PERMISSIONS:
         raise HTTPException(409, "system_role_locked")
     old = {p for (p,) in db.query(RolePermission.permission_code).filter_by(role_id=role.id)}
+    guard_grants(staff, new - old)
     db.query(RolePermission).filter(
         RolePermission.role_id == role.id, RolePermission.permission_code.in_(old - new)
     ).delete()

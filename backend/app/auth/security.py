@@ -26,19 +26,19 @@ def verify_password(password_hash: str, password: str) -> bool:
 def issue_token(user_id: int) -> str:
     s = get_settings()
     now = clock.now()
-    payload = {"sub": str(user_id), "iat": now, "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
+    payload = {"sub": str(user_id), "iat": now.timestamp(), "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
     return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
 
 
-def decode_token(token: str) -> int:
-    """Returns the user id; raises jwt.PyJWTError for any invalid or expired token."""
+def decode_token(token: str) -> tuple[int, float]:
+    """Returns (user id, issued-at seconds); raises jwt.PyJWTError for any invalid or expired token."""
     # Times are checked against app.core.clock (not PyJWT's wall clock) so the whole app shares one notion of now.
     payload = jwt.decode(
         token,
         get_settings().jwt_secret,
         algorithms=["HS256"],
-        options={"require": ["exp", "sub"], "verify_exp": False, "verify_iat": False},
+        options={"require": ["exp", "iat", "sub"], "verify_exp": False, "verify_iat": False},
     )
     if payload["exp"] <= clock.now().timestamp():
         raise jwt.ExpiredSignatureError("token expired")
-    return int(payload["sub"])
+    return int(payload["sub"]), float(payload["iat"])

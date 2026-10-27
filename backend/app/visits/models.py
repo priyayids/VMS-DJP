@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, text
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Identity, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps
@@ -20,7 +20,7 @@ class VisitRequest(Timestamps, Base):
         Index("ix_visit_request_visitor_created", "visitor_id", text("created_at DESC")),
         Index("ix_visit_request_dates", "start_date", "end_date"),
     )
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     ticket_code: Mapped[str] = mapped_column(String(20), unique=True)
     visitor_id: Mapped[int] = mapped_column(ForeignKey("visitor.id"))
     company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"))
@@ -43,7 +43,7 @@ class VisitRequest(Timestamps, Base):
 
 class VisitDevice(Timestamps, Base):
     __tablename__ = "visit_device"
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visit_request_id: Mapped[int] = mapped_column(ForeignKey("visit_request.id", ondelete="CASCADE"), index=True)
     type: Mapped[str] = mapped_column(String(100))
     brand: Mapped[str] = mapped_column(String(100))
@@ -58,7 +58,7 @@ class Attendance(Timestamps, Base):
         Index("ix_attendance_checked_in_at", "checked_in_at"),
         Index("ix_attendance_visit", "visit_request_id"),
     )
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visit_request_id: Mapped[int] = mapped_column(ForeignKey("visit_request.id"))
     checked_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     checked_in_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))

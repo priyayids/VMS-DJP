@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.deps import Staff
 from app.auth.security import hash_password
+from app.core import clock
 from app.core.db import get_db
 from app.core.paging import Page, Paging, paging
 from app.rbac.deps import require
@@ -65,6 +66,12 @@ def get_role(db: Session, role_id: int) -> Role:
     return role
 
 
+def guard_system_role(staff: Staff, *roles: Role) -> None:
+    """Only a system-role user may assign the system role or manage a system-role account (no self-promotion)."""
+    if staff.role_code != SYSTEM_ROLE and any(r.code == SYSTEM_ROLE for r in roles):
+        raise HTTPException(403, "system_role_required")
+
+
 def active_super_admins(db: Session) -> int:
     return db.query(AppUser).join(Role).filter(Role.code == SYSTEM_ROLE, AppUser.active).count()
 
@@ -78,7 +85,7 @@ def list_users(page: Paging = Depends(paging), db: Session = Depends(get_db)) ->
 
 @router.post("", status_code=201)
 def create_user(body: UserCreate, staff: Staff = Depends(manage), db: Session = Depends(get_db)) -> UserRow:
-    get_role(db, body.role_id)
+    guard_system_role(staff, get_role(db, body.role_id))
     if db.query(AppUser).filter(func.lower(AppUser.username) == body.username.lower()).first():
         raise HTTPException(409, "username_taken")
     u = AppUser(
@@ -99,6 +106,7 @@ def update_user(
     if u is None:
         raise HTTPException(404, "not_found")
     new_role = get_role(db, body.role_id)
+    guard_system_role(staff, new_role, db.get_one(Role, u.role_id))
     was_admin = u.active and db.get_one(Role, u.role_id).code == SYSTEM_ROLE
     stays_admin = body.active and new_role.code == SYSTEM_ROLE
     if was_admin and not stays_admin and active_super_admins(db) <= 1:
@@ -115,7 +123,9 @@ def reset_password(user_id: int, body: PasswordIn, staff: Staff = Depends(manage
     u = db.get(AppUser, user_id)
     if u is None:
         raise HTTPException(404, "not_found")
+    guard_system_role(staff, db.get_one(Role, u.role_id))
     u.password_hash = hash_password(body.password)
+    u.password_changed_at = clock.now()
     record(db, action="UPDATE", entity_type="user", entity_id=u.id, staff=staff, detail={"changed": ["password"]})
     db.commit()
     return Response(status_code=204)

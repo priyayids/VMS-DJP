@@ -146,3 +146,12 @@ def test_ticket_gives_up_after_five_collisions(db, monkeypatch):
 def test_register_requires_kiosk_token(client, db, refs):
     r = client.post("/api/v1/kiosk/visits", headers=auth_header(make_user(db)), json=body(refs))
     assert r.status_code == 401
+
+
+def test_kiosk_overwrite_of_existing_visitor_is_recorded(client, db, kiosk, refs):
+    client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs))
+    client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, phone="0899 1111 2222", name="Budi Lain"))
+    e = db.query(AuditEvent).filter_by(action="REGISTER").order_by(AuditEvent.id.desc()).first()
+    assert sorted(e.detail["visitor_changed"]) == ["name", "phone"]
+    assert "089911112222" not in str(e.detail)
+    assert db.query(Visitor).filter_by(id_number="3174012345670001").one().needs_review is True

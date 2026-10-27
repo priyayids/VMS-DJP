@@ -43,9 +43,12 @@ def current_staff(
 ) -> Staff:
     # The user row is read on every request, so deactivation and permission changes apply immediately.
     try:
-        user = db.get(AppUser, decode_token(creds.credentials)) if creds else None
-    except (jwt.PyJWTError, ValueError):
-        user = None
+        user_id, issued_at = decode_token(creds.credentials) if creds else (None, 0.0)
+    except (jwt.PyJWTError, ValueError, KeyError):
+        user_id, issued_at = None, 0.0
+    user = db.get(AppUser, user_id) if user_id else None
+    if user and user.password_changed_at and issued_at < user.password_changed_at.timestamp():
+        user = None  # issued before the last password reset
     if user is None:
         raise HTTPException(401, "invalid_token")
     if not user.active:

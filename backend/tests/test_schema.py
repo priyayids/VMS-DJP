@@ -100,3 +100,44 @@ def test_usernames_unique_case_insensitive_but_distinct_names_allowed(db):
     db.add(AppUser(username="ALICE", name="a", password_hash="x", role_id=role.id))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+def test_all_keys_are_bigint(db):
+    rows = db.execute(
+        text("""
+        SELECT table_name, column_name, data_type FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name <> 'alembic_version'
+          AND (column_name = 'id' OR column_name LIKE '%\\_id' OR column_name IN ('decided_by', 'checked_in_by',
+               'checked_out_by')) AND column_name NOT IN ('legacy_id') AND data_type <> 'bigint'
+    """)
+    ).all()
+    assert rows == []
+
+
+def test_migration_matches_models():
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+
+    import app.models  # noqa: F401
+    from app.core.db import Base
+
+    url = recreate_database("vms_test_mig")
+    migrate(url)
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+    engine.dispose()
+    assert diff == []
+
+
+def test_tables_created_by_later_migrations_are_granted_to_app_role():
+    url = recreate_database("vms_test_mig")
+    migrate(url)
+    owner = create_engine(url)
+    with owner.begin() as c:
+        c.execute(text("CREATE TABLE later_table (id bigint)"))
+    owner.dispose()
+    app = create_engine(url.replace("vms:vms@", "vms_app:vms_app@"))
+    with app.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM later_table")).scalar() == 0
+    app.dispose()

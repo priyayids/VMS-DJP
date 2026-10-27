@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-10-28 03:30:53.971977
+Create Date: 2026-10-28 03:54:46.845077
 """
 
 import sqlalchemy as sa
@@ -19,7 +19,7 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
     op.create_table(
         "company",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("normalized_name", sa.String(length=255), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -37,11 +37,11 @@ def upgrade() -> None:
     )
     op.create_table(
         "device_brand",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("sort_order", sa.BigInteger(), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -50,11 +50,11 @@ def upgrade() -> None:
     )
     op.create_table(
         "device_type",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("sort_order", sa.BigInteger(), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -63,11 +63,11 @@ def upgrade() -> None:
     )
     op.create_table(
         "escort_staff",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("sort_order", sa.BigInteger(), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -76,11 +76,11 @@ def upgrade() -> None:
     )
     op.create_table(
         "floor",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("sort_order", sa.BigInteger(), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -89,7 +89,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "kiosk_device",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=100), nullable=False),
         sa.Column("token_hash", sa.String(length=64), nullable=False),
         sa.Column("active", sa.Boolean(), nullable=False),
@@ -101,7 +101,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "role",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("code", sa.String(length=50), nullable=False),
         sa.Column("name", sa.String(length=100), nullable=False),
         sa.Column("is_system", sa.Boolean(), nullable=False),
@@ -112,11 +112,11 @@ def upgrade() -> None:
     )
     op.create_table(
         "visit_purpose",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("active", sa.Boolean(), nullable=False),
-        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("sort_order", sa.BigInteger(), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -125,13 +125,14 @@ def upgrade() -> None:
     )
     op.create_table(
         "app_user",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("username", sa.String(length=100), nullable=False),
         sa.Column("name", sa.String(length=150), nullable=False),
         sa.Column("password_hash", sa.String(length=255), nullable=False),
-        sa.Column("role_id", sa.Integer(), nullable=False),
+        sa.Column("role_id", sa.BigInteger(), nullable=False),
         sa.Column("active", sa.Boolean(), nullable=False),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("password_changed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -145,20 +146,20 @@ def upgrade() -> None:
     op.create_index("uq_app_user_username", "app_user", [sa.literal_column("lower(username)")], unique=True)
     op.create_table(
         "role_permission",
-        sa.Column("role_id", sa.Integer(), nullable=False),
+        sa.Column("role_id", sa.BigInteger(), nullable=False),
         sa.Column("permission_code", sa.String(length=50), nullable=False),
         sa.ForeignKeyConstraint(["role_id"], ["role.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("role_id", "permission_code"),
     )
     op.create_table(
         "visitor",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("id_type", sa.String(length=10), nullable=False),
         sa.Column("id_number", sa.String(length=50), nullable=True),
         sa.Column("name", sa.String(length=150), nullable=False),
         sa.Column("phone", sa.String(length=30), nullable=True),
         sa.Column("email", sa.String(length=255), nullable=True),
-        sa.Column("company_id", sa.Integer(), nullable=True),
+        sa.Column("company_id", sa.BigInteger(), nullable=True),
         sa.Column("needs_review", sa.Boolean(), nullable=False),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
@@ -192,9 +193,9 @@ def upgrade() -> None:
         "audit_event",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("actor_user_id", sa.Integer(), nullable=True),
+        sa.Column("actor_user_id", sa.BigInteger(), nullable=True),
         sa.Column("actor_name", sa.String(length=150), nullable=False),
-        sa.Column("kiosk_id", sa.Integer(), nullable=True),
+        sa.Column("kiosk_id", sa.BigInteger(), nullable=True),
         sa.Column("action", sa.String(length=30), nullable=False),
         sa.Column("entity_type", sa.String(length=50), nullable=False),
         sa.Column("entity_id", sa.BigInteger(), nullable=True),
@@ -217,23 +218,23 @@ def upgrade() -> None:
     op.create_index("ix_audit_event_entity", "audit_event", ["entity_type", "entity_id"], unique=False)
     op.create_table(
         "visit_request",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
         sa.Column("ticket_code", sa.String(length=20), nullable=False),
-        sa.Column("visitor_id", sa.Integer(), nullable=False),
-        sa.Column("company_id", sa.Integer(), nullable=True),
-        sa.Column("purpose_id", sa.Integer(), nullable=True),
-        sa.Column("floor_id", sa.Integer(), nullable=True),
+        sa.Column("visitor_id", sa.BigInteger(), nullable=False),
+        sa.Column("company_id", sa.BigInteger(), nullable=True),
+        sa.Column("purpose_id", sa.BigInteger(), nullable=True),
+        sa.Column("floor_id", sa.BigInteger(), nullable=True),
         sa.Column("start_date", sa.Date(), nullable=False),
         sa.Column("end_date", sa.Date(), nullable=False),
         sa.Column("details", sa.Text(), nullable=False),
         sa.Column("document_number", sa.String(length=100), nullable=True),
         sa.Column("status", sa.String(length=20), nullable=False),
-        sa.Column("decided_by", sa.Integer(), nullable=True),
+        sa.Column("decided_by", sa.BigInteger(), nullable=True),
         sa.Column("decided_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("reject_reason", sa.Text(), nullable=True),
-        sa.Column("escort_staff_id", sa.Integer(), nullable=True),
-        sa.Column("seksi_pkl_user_id", sa.Integer(), nullable=True),
-        sa.Column("kiosk_id", sa.Integer(), nullable=True),
+        sa.Column("escort_staff_id", sa.BigInteger(), nullable=True),
+        sa.Column("seksi_pkl_user_id", sa.BigInteger(), nullable=True),
+        sa.Column("kiosk_id", sa.BigInteger(), nullable=True),
         sa.Column("entry_mode", sa.String(length=10), nullable=True),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -291,13 +292,13 @@ def upgrade() -> None:
     )
     op.create_table(
         "attendance",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("visit_request_id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column("visit_request_id", sa.BigInteger(), nullable=False),
         sa.Column("checked_in_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("checked_in_by", sa.Integer(), nullable=True),
+        sa.Column("checked_in_by", sa.BigInteger(), nullable=True),
         sa.Column("checked_out_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("checked_out_by", sa.Integer(), nullable=True),
-        sa.Column("escort_staff_id", sa.Integer(), nullable=True),
+        sa.Column("checked_out_by", sa.BigInteger(), nullable=True),
+        sa.Column("escort_staff_id", sa.BigInteger(), nullable=True),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
@@ -331,8 +332,8 @@ def upgrade() -> None:
     )
     op.create_table(
         "visit_device",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("visit_request_id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column("visit_request_id", sa.BigInteger(), nullable=False),
         sa.Column("type", sa.String(length=100), nullable=False),
         sa.Column("brand", sa.String(length=100), nullable=False),
         sa.Column("purpose", sa.String(length=255), nullable=False),
@@ -344,16 +345,16 @@ def upgrade() -> None:
     op.create_index(op.f("ix_visit_device_visit_request_id"), "visit_device", ["visit_request_id"], unique=False)
     op.create_table(
         "visitor_document",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("visitor_id", sa.Integer(), nullable=False),
-        sa.Column("visit_request_id", sa.Integer(), nullable=True),
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column("visitor_id", sa.BigInteger(), nullable=False),
+        sa.Column("visit_request_id", sa.BigInteger(), nullable=True),
         sa.Column("kind", sa.String(length=20), nullable=False),
         sa.Column("source", sa.String(length=20), nullable=False),
         sa.Column("storage_key", sa.String(length=255), nullable=False),
         sa.Column("sha256", sa.String(length=64), nullable=False),
         sa.Column("mime", sa.String(length=50), nullable=False),
-        sa.Column("width", sa.Integer(), nullable=True),
-        sa.Column("height", sa.Integer(), nullable=True),
+        sa.Column("width", sa.BigInteger(), nullable=True),
+        sa.Column("height", sa.BigInteger(), nullable=True),
         sa.Column("ocr", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("captured_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("legacy_id", sa.BigInteger(), nullable=True),
@@ -384,12 +385,17 @@ def upgrade() -> None:
     op.execute("GRANT USAGE ON SCHEMA public TO vms_app")
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vms_app")
     op.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO vms_app")
+    # Tables and sequences that later migrations create get the same access automatically.
+    op.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO vms_app")
+    op.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO vms_app")
     op.execute("REVOKE UPDATE, DELETE, TRUNCATE ON audit_event FROM vms_app")
     op.execute("REVOKE ALL ON alembic_version FROM vms_app")
     op.execute("GRANT SELECT ON alembic_version TO vms_app")
 
 
 def downgrade() -> None:
+    op.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM vms_app")
+    op.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM vms_app")
     op.drop_index("ix_visitor_document_visitor", table_name="visitor_document")
     op.drop_table("visitor_document")
     op.drop_index(op.f("ix_visit_device_visit_request_id"), table_name="visit_device")

@@ -44,3 +44,9 @@ def test_login_is_audited(client, db):
     client.post("/api/v1/auth/login", json={"username": u.username, "password": "secret-pass"})
     e = db.query(AuditEvent).filter_by(action="LOGIN", actor_user_id=u.id).one()
     assert e.actor_name == u.name
+
+
+def test_failed_login_is_audited_without_password(client, db):
+    client.post("/api/v1/auth/login", json={"username": "ghost", "password": "guess-123"})
+    e = db.query(AuditEvent).filter_by(action="LOGIN_FAILED").one()
+    assert e.detail == {"username": "ghost"} and "guess-123" not in str(e.detail)

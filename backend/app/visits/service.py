@@ -102,10 +102,17 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> VisitRequest:
         .with_for_update()
         .one_or_none()
     )
+    new = {"name": body.name, "phone": body.phone, "email": body.email, "company_id": company.id}
+    changed: list[str] = []
     if visitor is None:
         visitor = Visitor(id_type=body.id_type, id_number=body.id_number)
         db.add(visitor)
-    visitor.name, visitor.phone, visitor.email, visitor.company_id = body.name, body.phone, body.email, company.id
+    else:
+        changed = [f for f, v in new.items() if getattr(visitor, f) != v]
+        # A different name on a known ID number may be someone else's NIK typed at a public kiosk.
+        visitor.needs_review = visitor.needs_review or "name" in changed
+    for f, v in new.items():
+        setattr(visitor, f, v)
     db.flush()
 
     visit = VisitRequest(
@@ -133,6 +140,6 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> VisitRequest:
         entity_type="visit_request",
         entity_id=visit.id,
         kiosk=kiosk,
-        detail={"ticket_code": visit.ticket_code},
+        detail={"ticket_code": visit.ticket_code, **({"visitor_changed": changed} if changed else {})},
     )
     return visit

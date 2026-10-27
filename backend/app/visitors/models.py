@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Index, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,7 +21,7 @@ class Company(Timestamps, Base):
     __table_args__ = (
         Index("ix_company_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
     )
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(255), unique=True)
 
@@ -40,7 +40,7 @@ class Visitor(Timestamps, Base):
         Index("ix_visitor_id_number", "id_number"),
         Index("ix_visitor_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
     )
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     id_type: Mapped[str] = mapped_column(String(10))
     id_number: Mapped[str | None] = mapped_column(String(50))
     name: Mapped[str] = mapped_column(String(150))
@@ -59,7 +59,7 @@ class VisitorDocument(Timestamps, Base):
         CheckConstraint(_in("source", DOC_SOURCES), name="ck_visitor_document_source"),
         Index("ix_visitor_document_visitor", "visitor_id", "kind", text("captured_at DESC")),
     )
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visitor_id: Mapped[int] = mapped_column(ForeignKey("visitor.id"))
     visit_request_id: Mapped[int | None] = mapped_column(ForeignKey("visit_request.id"))
     kind: Mapped[str] = mapped_column(String(20))

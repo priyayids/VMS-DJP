@@ -40,6 +40,14 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
     user = db.query(AppUser).filter(func.lower(AppUser.username) == body.username.strip().lower()).one_or_none()
     ok = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
     if not (user and ok and user.active):
+        record(
+            db,
+            action="LOGIN_FAILED",
+            entity_type="user",
+            entity_id=user.id if user else None,
+            detail={"username": body.username.strip()[:100]},
+        )
+        db.commit()
         raise HTTPException(401, "bad_credentials")
     user.last_login_at = clock.now()
     staff = load_staff(db, user)
