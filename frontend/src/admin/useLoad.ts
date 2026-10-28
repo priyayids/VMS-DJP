@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../api/errors";
+import { subscribeLive } from "./live";
 
-/** Load data for a page; `reload()` after a change. Errors become a readable message. */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+/** Load data for a page; `reload()` after a change. Errors become a readable message.
+ *  `live`: reload quietly whenever visits change on the server (new kiosk registrations show up by themselves). */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], live = false) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -17,5 +19,6 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
       alive = false;
     };
   }, [load, tick]);
+  useEffect(() => (live ? subscribeLive(() => setTick((n) => n + 1)) : undefined), [live]);
   return { data, error, reload: () => setTick((n) => n + 1) };
 }

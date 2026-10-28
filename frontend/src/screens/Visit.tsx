@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FileText, Handshake, MessageCircle, Plus, Wrench } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
-import { Chip, ErrorText, Field, NavFooter, OptionCard, Shell } from "../ui";
+import { Chip, ErrorText, Field, NavFooter, OptionCard, Req, Shell } from "../ui";
 import { useOptions } from "../kioskData";
 import { hasErrors, visitErrors } from "../validation";
 import { today } from "../types";
@@ -27,7 +27,7 @@ export function Visit() {
   return (
     <Shell screen="visit" title={t("visit.title")} footer={<NavFooter onNext={submit} />}>
       <section>
-        <h2 className="label">{t("visit.purpose")}</h2>
+        <h2 className="label">{t("visit.purpose")} <Req /></h2>
         <div className="grid2">
           {purposes.map((p, i) => {
             const Icon = ICONS[i % ICONS.length];
@@ -47,7 +47,7 @@ export function Visit() {
       </section>
 
       <section>
-        <h2 className="label">{t("visit.floor")}</h2>
+        <h2 className="label">{t("visit.floor")} <Req /></h2>
         <div className="chips">
           {floors.map((f) => (
             <Chip key={f.id} on={draft.floorId === String(f.id)} onClick={() => update({ floorId: String(f.id) })}>
@@ -59,7 +59,7 @@ export function Visit() {
       </section>
 
       <section>
-        <h2 className="label">{t("visit.date")}</h2>
+        <h2 className="label">{t("visit.date")} <Req /></h2>
         <div className="chips">
           <Chip on={!draft.multiDay} onClick={() => update({ multiDay: false, startDate: today(), endDate: today() })}>
             {t("visit.today")} · {fmt(today())}
@@ -79,7 +79,7 @@ export function Visit() {
                 onChange={(e) => update({ startDate: e.target.value })}
               />
             </Field>
-            <Field label={t("visit.to")} error={errors.endDate}>
+            <Field required label={t("visit.to")} error={errors.endDate}>
               <input
                 className="input"
                 type="date"
@@ -92,7 +92,7 @@ export function Visit() {
         )}
       </section>
 
-      <Field label={t("visit.details")} error={errors.details}>
+      <Field required label={t("visit.details")} error={errors.details}>
         <textarea
           className="input area"
           rows={2}

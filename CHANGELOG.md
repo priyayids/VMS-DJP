@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+### Added
+- Admin lists (Dashboard, Persetujuan, Kunjungan) update live through Server-Sent Events (`/api/v1/events`), fed by
+  PostgreSQL triggers (migration 0004).
+- Report export as Excel (`/reports/visits.xlsx`, openpyxl) instead of CSV.
+- "Ingat saya" on the admin login: a 30-day login kept across browser restarts (`VMS_JWT_REMEMBER_DAYS`).
+- Returning visitors: KTP and SIM match by NIK; the form and the face photo are prefilled from the record (retake
+  possible).
+- Kiosk: new ID-type list with card pictures and "scanned / photographed" tags; scan screen with an animated drawing
+  of the Plustek D600 (card into the left slot) and three steps; `*` on required fields.
+- Synthetic passport specimen for an end-to-end OCR test.
+### Changed
+- Name "Visitor Management System" (was "Buku Tamu Digital"); kiosk start screen asks for "kartu identitas:
+  KTP / SIM / Paspor"; menu "Pengguna & Role".
+- Device form PDF follows the legacy "FORM MEMBAWA BARANG MASUK DATA CENTER" layout (letterhead, 5-row table,
+  DISETUJUI / DITOLAK stamps); more than 5 devices are kept, not cut. The full NIK is printed only for staff with
+  `visitor.view_id` (audited).
+- Returning-visitor contact details are no longer masked on the kiosk (the masked "keep my contact" path is removed).
+### Fixed
+- OCR glued words together ("BUDISANTOSO"): spaces are restored from the line image.
+- Passport MRZ: line 1 found even without its `<` padding; nationality digit misreads (`1DN` → `IDN`).
+- Kiosk (dev StrictMode): the scan never started or stayed "busy"; "Mengirim…" hung after a successful registration.
+
 ## 0.3.0 — unreleased
 ### Added
 - The kiosk and admin UI now run on the real API; the in-browser prototype store is removed.

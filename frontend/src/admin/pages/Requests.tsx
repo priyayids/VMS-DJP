@@ -22,11 +22,11 @@ export function Requests() {
   const [q, setQ] = useState("");
   const openId = params.get("id") ? Number(params.get("id")) : null;
   // shortcut: lists show the first 200 matches (search narrows them); add server paging if one tab outgrows that
-  const { data, error, reload } = useLoad(() => api.visits({ status: tab === "ALL" ? undefined : tab, q, limit: 200 }), [tab, q]);
+  const { data, error, reload } = useLoad(() => api.visits({ status: tab === "ALL" ? undefined : tab, q, limit: 200 }), [tab, q], true);
   const { data: counts, reload: recount } = useLoad(async () => {
     const totals = await Promise.all(TABS.map((t) => api.visits({ status: t.id === "ALL" ? undefined : t.id, limit: 1 })));
     return Object.fromEntries(TABS.map((t, i) => [t.id, totals[i].total])) as Record<Tab, number>;
-  });
+  }, [], true);
   const open = (id: number | null) => setParams(id ? { id: String(id) } : {}, { replace: true });
 
   return (

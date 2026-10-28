@@ -77,7 +77,7 @@ export function Personal() {
         </div>
       )}
       <div className="card">
-        <Field label={t("f.name")} badge={badge("name")} error={errors.name}>
+        <Field required label={t("f.name")} badge={badge("name")} error={errors.name}>
           <input
             className={`input${ocrFilled ? " from-card" : ""}${unsure("name") ? " field-warn" : ""}`}
             value={draft.name}
@@ -85,7 +85,7 @@ export function Personal() {
             onChange={(e) => update({ name: e.target.value.toUpperCase() })}
           />
         </Field>
-        <Field label={t(`f.idNumber.${draft.idType ?? "KTP"}`)} badge={badge("id_number")} error={errors.idNumber}>
+        <Field required label={t(`f.idNumber.${draft.idType ?? "KTP"}`)} badge={badge("id_number")} error={errors.idNumber}>
           <input
             className={`input mono${ocrFilled ? " from-card" : ""}${unsure("id_number") ? " field-warn" : ""}`}
             value={draft.idNumber}
@@ -96,37 +96,32 @@ export function Personal() {
               update({
                 idNumber: numericId ? e.target.value.replace(/\D/g, "") : e.target.value.toUpperCase(),
                 // A different number is a different person: never keep the card owner's stored contact or last visit.
-                ...(draft.returning ? { returning: null, ...(draft.keepContact ? { keepContact: false, phone: "", email: "" } : {}) } : {}),
+                ...(draft.returning
+                  ? { returning: null, phone: "", email: "", company: "", ...(draft.photo === draft.returning.face_photo ? { photo: null } : {}) }
+                  : {}),
               })
             }
           />
         </Field>
-        <Field label={t("f.phone")} badge={draft.keepContact ? t("personal.keptContact") : undefined} error={errors.phone}>
+        <Field required label={t("f.phone")} error={errors.phone}>
           <input
             className="input"
             value={draft.phone}
             inputMode="tel"
-            readOnly={draft.keepContact}
             autoComplete="off"
             onChange={(e) => update({ phone: e.target.value.replace(/[^\d+]/g, "") })}
           />
         </Field>
-        <Field label={t("f.email")} badge={draft.keepContact ? t("personal.keptContact") : undefined} error={errors.email}>
+        <Field required label={t("f.email")} error={errors.email}>
           <input
             className="input"
-            type={draft.keepContact ? "text" : "email"}
+            type="email"
             value={draft.email}
-            readOnly={draft.keepContact}
             autoComplete="off"
             onChange={(e) => update({ email: e.target.value.trim() })}
           />
         </Field>
-        {draft.keepContact && (
-          <button className="link" onClick={() => update({ keepContact: false, phone: "", email: "" })}>
-            {t("personal.changeContact")}
-          </button>
-        )}
-        <Field label={t("f.company")} error={errors.company}>
+        <Field required label={t("f.company")} error={errors.company}>
           <input
             className="input"
             list="company-suggest"

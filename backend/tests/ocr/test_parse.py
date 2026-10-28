@@ -169,3 +169,14 @@ def test_seventeen_digit_nik_resolved_by_birth_date():
     )
     assert p.fields["id_number"] == "3175041102870002"
     assert "nik_uncertain" not in p.warnings and p.confidence["id_number"] >= 0.9
+
+
+def test_passport_mrz_line_one_without_its_filler():
+    # OCR drops the run of '<' that pads line 1 to 44 characters.
+    p = parse("PASPOR", lines(MRZ1.rstrip("<"), MRZ2))
+    assert p.fields["name"] == "JOHN ADI CONTOH" and p.warnings == []
+
+
+def test_passport_nationality_misread_digit():
+    p = parse("PASPOR", lines(MRZ1, MRZ2.replace("<7IDN", "<71DN")))
+    assert p.fields["nationality"] == "IDN" and p.warnings == []

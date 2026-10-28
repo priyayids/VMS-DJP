@@ -1,4 +1,4 @@
-# DJP VMS — Buku Tamu Digital
+# DJP VMS — Visitor Management System
 
 Visitor management for the DJP data center: a touch kiosk with an ID-card scanner, plus a desk/admin web app.
 

@@ -10,6 +10,7 @@ from datetime import date
 from app.ocr.engine import Line
 
 _DIGIT_LOOKALIKES = str.maketrans("OoDQIl|BSZ", "0000111852")
+_LETTER_LOOKALIKES = str.maketrans("01258", "OIZSB")
 _DATE = re.compile(r"(\d{2})\s*[-/.]\s*(\d{2})\s*[-/.]\s*(\d{4})")
 
 
@@ -204,12 +205,22 @@ def _mrz_date(yymmdd: str, future: bool) -> date | None:
 def parse_passport(lines: list[Line]) -> Parsed:
     p = Parsed()
     mrz = [(re.sub(r"\s", "", ln.text).upper(), ln.conf) for ln in lines]
-    mrz = [(t, c) for t, c in mrz if len(t) >= 40 and t.count("<") >= 3]
-    if len(mrz) < 2:
+    # Line 2 is always full length; line 1 often loses its '<' padding to OCR, so it is found by its "P<" start.
+    second = [i for i, (t, _) in enumerate(mrz) if len(t) >= 40 and t.count("<") >= 3]
+    if not second or second[-1] == 0 or not re.match(r"P[A-Z<]", mrz[second[-1] - 1][0]):
         p.warnings.append("mrz_not_found")
         return p
-    (l1, c1), (l2, c2) = mrz[-2], mrz[-1]
+    (l1, c1), (l2, c2) = mrz[second[-1] - 1], mrz[second[-1]]
     l1, l2 = l1.ljust(44, "<")[:44], l2.ljust(44, "<")[:44]
+    # Nationality is letters, the dates are digits: undo OCR swaps there (no check digit covers nationality).
+    l2 = (
+        l2[:10]
+        + l2[10:13].translate(_LETTER_LOOKALIKES)
+        + fix_digits(l2[13:19])
+        + l2[19:21]
+        + fix_digits(l2[21:27])
+        + l2[27:]
+    )
     conf = min(c1, c2)
     number, dob, expiry = l2[0:9], l2[13:19], l2[21:27]
     checks = [(number, l2[9]), (dob, l2[19]), (expiry, l2[27]), (l2[0:10] + l2[13:20] + l2[21:43], l2[43])]

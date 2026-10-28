@@ -1,3 +1,4 @@
+import base64
 import secrets
 from typing import Annotated, Any, Literal
 
@@ -14,8 +15,8 @@ from app.documents import storage
 from app.documents.models import PENDING_TTL, PendingDocument
 from app.ocr.engine import read_lines
 from app.ocr.parse import Parsed, parse, pick_data_side
-from app.visitors.models import Company, Visitor
-from app.visitors.router import IdType
+from app.visitors.models import Company, VisitorDocument
+from app.visitors.router import IdType, find_visitor
 from app.visits.models import VisitDevice, VisitRequest
 
 router = APIRouter(prefix="/kiosk", tags=["kiosk"])
@@ -44,6 +45,7 @@ class Returning(BaseModel):
     email: str | None
     company: str | None
     last_visit: LastVisit | None
+    face_photo: str | None = None  # data URL of the latest face photo, shown pre-filled on the photo step
 
 
 class OcrOut(BaseModel):
@@ -67,35 +69,33 @@ def purge_expired(db: Session) -> None:
 UNSURE_NUMBER = {"nik_dob_mismatch", "nik_invalid", "nik_uncertain", "mrz_check_failed", "id_number_not_found"}
 
 
-def mask_phone(phone: str | None) -> str | None:
-    return phone and f"{phone[:4]}{'•' * max(len(phone) - 7, 1)}{phone[-3:]}"
-
-
-def mask_email(email: str | None) -> str | None:
-    if not email or "@" not in email:
-        return None
-    user, domain = email.split("@", 1)
-    return f"{user[:1]}•••@{domain}"
-
-
 def returning_for(db: Session, kiosk: Kiosk, id_type: str, parsed: Parsed) -> Returning | None:
-    """Prefill for a returning visitor, only when the card's number read cleanly. The kiosk is a public screen, so
-    contact details are masked (registration can keep the stored ones) and every lookup is audited."""
+    """Prefill for a returning visitor, only when the card's number read cleanly. Contact details are shown in full
+    (owner's decision, 2026-10-28: speed for regulars over the public screen); every lookup is audited."""
     number = parsed.fields.get("id_number")
     if not number or UNSURE_NUMBER & set(parsed.warnings) or parsed.confidence.get("id_number", 0) < 0.9:
         return None
-    number = normalize_id_number(id_type, number)
-    v = db.query(Visitor).filter_by(id_type=id_type, id_number=number, deleted_at=None).one_or_none()
+    v = find_visitor(db, id_type, normalize_id_number(id_type, number))
     if v is None:
         return None
     record(db, action="KIOSK_RETURNING_LOOKUP", entity_type="visitor", entity_id=v.id, kiosk=kiosk)
     last = db.query(VisitRequest).filter_by(visitor_id=v.id).order_by(VisitRequest.created_at.desc()).first()
     company = db.get(Company, v.company_id) if v.company_id else None
+    face = (
+        db.query(VisitorDocument)
+        .filter_by(visitor_id=v.id, kind="FACE_PHOTO")
+        .order_by(VisitorDocument.captured_at.desc(), VisitorDocument.id.desc())
+        .first()
+    )
+    face_file = storage.path_for(face.storage_key) if face else None
     return Returning(
         name=v.name,
-        phone=mask_phone(v.phone),
-        email=mask_email(v.email),
+        phone=v.phone,
+        email=v.email,
         company=company.name if company else None,
+        face_photo=f"data:{face.mime};base64,{base64.b64encode(face_file.read_bytes()).decode()}"
+        if face and face_file and face_file.is_file()  # legacy images can be missing from the backup
+        else None,
         last_visit=LastVisit(
             purpose_id=last.purpose_id,
             floor_id=last.floor_id,

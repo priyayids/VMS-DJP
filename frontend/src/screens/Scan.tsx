@@ -8,6 +8,7 @@ import { readCard } from "../api/kiosk";
 import type { OcrResult } from "../api/types";
 import type { EntryMode } from "../types";
 import { CardCamera } from "./CardCamera";
+import { ScannerArt } from "./ScannerArt";
 
 // scanner: waiting on the agent · reading: OCR on the server · failed: unreadable · camera/manual: photo instead
 type Phase = "scanner" | "reading" | "failed" | "camera" | "manual";
@@ -25,6 +26,7 @@ export function Scan() {
   const [agent, setAgent] = useState<AgentState>("connected");
   const [failures, setFailures] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0); // bumped to try again after "scanner busy" (the agent state stays "connected")
   const scanning = useRef<AbortController | null>(null);
   const alive = useRef(true);
 
@@ -39,10 +41,9 @@ export function Scan() {
         ocrConfidence: r.confidence,
         ocrWarnings: r.warnings,
         returning: ret,
-        // Returning visitor: the server shows contact details masked; keeping them sends keep_contact instead.
-        ...(ret
-          ? { phone: ret.phone ?? "", email: ret.email ?? "", company: ret.company ?? "", keepContact: Boolean(ret.phone && ret.email) }
-          : { keepContact: false }),
+        photo: ret?.face_photo ?? null, // a new card never keeps the previous person's photo
+        // Returning visitor (matched by NIK): the stored details and last face photo fill the form in full.
+        ...(ret ? { name: ret.name, phone: ret.phone ?? "", email: ret.email ?? "", company: ret.company ?? "" } : {}),
       });
       setOcrFilled(Boolean(r.fields.name || r.fields.id_number));
       setReturningName(ret ? firstName(ret.name) : null);
@@ -85,27 +86,38 @@ export function Scan() {
   }, [phase]);
 
   // Start waiting for a card as soon as the scanner is on; "no card yet" simply waits again.
+  // Deferred a tick: a StrictMode remount cancels the timer instead of leaving an orphan scan holding the scanner.
   useEffect(() => {
     if (phase !== "scanner" || agent !== "connected" || scanning.current) return;
+    const timer = setTimeout(() => startScan(), 300);
+    return () => clearTimeout(timer);
+  }, [agent, phase, read, retry]);
+
+  const startScan = () => {
+    if (scanning.current) return;
     const ctl = new AbortController();
     scanning.current = ctl;
+    // Only clear our own scan: a scan aborted by a remount must not drop the one that replaced it.
+    const done = () => {
+      if (scanning.current === ctl) scanning.current = null;
+    };
     scanCard(60, ctl.signal)
       .then((faces) => {
-        scanning.current = null;
+        done();
         if (alive.current) read(faces, "SCANNER");
       })
       .catch((e: unknown) => {
-        scanning.current = null;
+        done();
         if (!alive.current || !(e instanceof ScanError)) return;
-        if (e.reason === "no_card") setAgent("connected");
+        if (e.reason === "no_card") setRetry((n) => n + 1);
         else if (e.reason === "scanner_off") setAgent("disconnected");
         else if (e.reason === "unreachable") setAgent("unreachable");
         else if (e.reason === "scan_failed") {
           setFailures((f) => f + 1);
           setPhase("failed");
-        } else if (e.reason === "busy") setTimeout(() => alive.current && setAgent("connected"), 2000);
+        } else if (e.reason === "busy") setTimeout(() => alive.current && setRetry((n) => n + 1), 2000);
       });
-  }, [agent, phase, read]);
+  };
 
   // Leaving the screen (incl. the idle reset) must free the scanner, or it keeps holding the card.
   useEffect(() => {
@@ -114,6 +126,7 @@ export function Scan() {
       alive.current = false;
       if (scanning.current) {
         scanning.current.abort();
+        scanning.current = null; // StrictMode remounts: the scan effect must be free to start again
         cancelScan();
       }
     };
@@ -133,7 +146,7 @@ export function Scan() {
     try {
       const r = await readCard({ id_type: draft.idType!, source: "CAMERA", images: [b64], ocr: false });
       if (!alive.current) return; // reset meanwhile: this token must not leak into the next visitor's session
-      update({ documentToken: r.document_token, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [], returning: null, keepContact: false });
+      update({ documentToken: r.document_token, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [], returning: null });
       setOcrFilled(false);
       setReturningName(null);
       go("personal");
@@ -185,15 +198,8 @@ export function Scan() {
         </div>
       ) : (
         <div className="scan-stage">
-          <div className={`scanner ${phase === "reading" ? "reading" : "waiting"}`} aria-hidden="true">
-            <div className="scanner-bed" />
-            <div className="id-card">
-              <span className="id-photo" />
-              <span className="id-line l1" />
-              <span className="id-line l2" />
-              <span className="id-line l3" />
-            </div>
-            <div className="scan-beam" />
+          <div className="scanner-box">
+            <ScannerArt reading={phase === "reading"} />
           </div>
           {phase === "reading" ? (
             <>
@@ -213,6 +219,11 @@ export function Scan() {
           )}
           {phase === "scanner" && (
             <>
+              <ol className="scan-steps">
+                <li>{t("scan.step1")}</li>
+                <li>{t("scan.step2")}</li>
+                <li>{t("scan.step3")}</li>
+              </ol>
               <button className={`btn ${agent === "unreachable" ? "primary" : "ghost wide"}`} onClick={() => toCamera("camera")}>
                 <Camera size={32} /> {t("scan.useCamera")}
               </button>

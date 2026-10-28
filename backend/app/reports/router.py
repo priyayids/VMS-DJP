@@ -1,10 +1,12 @@
-import csv
 import io
 from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Font
 from pydantic import BaseModel
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
@@ -24,7 +26,7 @@ from app.visits.router import VisitRow, visit_row
 
 router = APIRouter(tags=["reports"])
 Status = Literal["PENDING", "APPROVED", "REJECTED", "CANCELLED"]
-CSV_LIMIT = 50_000
+EXPORT_LIMIT = 50_000
 
 
 class Dashboard(BaseModel):
@@ -158,8 +160,8 @@ def _cell(value: object) -> object:
     return value
 
 
-@router.get("/reports/visits.csv")
-def report_csv(
+@router.get("/reports/visits.xlsx")
+def report_xlsx(
     from_: date | None = Query(None, alias="from"),
     to: date | None = None,
     status: Status | None = None,
@@ -168,44 +170,40 @@ def report_csv(
     db: Session = Depends(get_db),
 ) -> Response:
     tz = ZoneInfo(get_settings().timezone)
-    local = lambda t: t.astimezone(tz).strftime("%Y-%m-%d %H:%M") if t else ""  # noqa: E731
-    rows = [_row(r) for r in db.execute(_report_query(from_, to, status, q).limit(CSV_LIMIT))]
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(
-        [
-            "Tiket",
-            "Mulai",
-            "Selesai",
-            "Status",
-            "Nama",
-            "No. Identitas",
-            "Instansi",
-            "Keperluan",
-            "Lantai",
-            "Pendamping",
-            "Check-in pertama",
-            "Check-out terakhir",
-            "Jumlah perangkat",
-        ]
-    )
+    local = lambda t: t.astimezone(tz).replace(tzinfo=None) if t else None  # noqa: E731  Excel has no time zones
+    rows = [_row(r) for r in db.execute(_report_query(from_, to, status, q).limit(EXPORT_LIMIT))]
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Kunjungan")
+    ws.freeze_panes = "A2"
+    for col, width in zip("ABCDEFGHIJKLM", (14, 12, 12, 11, 28, 22, 28, 22, 20, 20, 18, 18, 10), strict=True):
+        ws.column_dimensions[col].width = width
+    header = ["Tiket", "Mulai", "Selesai", "Status", "Nama", "No. Identitas", "Instansi", "Keperluan", "Lantai",
+              "Pendamping", "Check-in pertama", "Check-out terakhir", "Jumlah perangkat"]  # fmt: skip
+    bold = []
+    for title in header:
+        cell = WriteOnlyCell(ws, title)
+        cell.font = Font(bold=True)
+        bold.append(cell)
+    ws.append(bold)
     for r in rows:
-        w.writerow(
-            _cell(c)
-            for c in [
-                r.ticket_code,
-                r.start_date,
-                r.end_date,
-                r.status,
-                r.visitor_name,
-                r.visitor_id_masked,
-                r.company or "",
-                r.purpose or "",
-                r.floor or "",
-                r.escort or "",
-                local(r.first_check_in),
-                local(r.last_check_out),
-                r.device_count,
+        ws.append(
+            [
+                _cell(c)
+                for c in (
+                    r.ticket_code,
+                    r.start_date,
+                    r.end_date,
+                    r.status,
+                    r.visitor_name,
+                    r.visitor_id_masked,
+                    r.company or "",
+                    r.purpose or "",
+                    r.floor or "",
+                    r.escort or "",
+                    local(r.first_check_in),
+                    local(r.last_check_out),
+                    r.device_count,
+                )
             ]
         )
     record(
@@ -223,10 +221,11 @@ def report_csv(
         },
     )
     db.commit()
-    name = f"laporan-kunjungan-{from_ or 'awal'}-{to or clock.today()}.csv"
-    # BOM so Excel opens UTF-8 correctly; ID numbers stay masked in every export.
+    name = f"laporan-kunjungan-{from_ or 'awal'}-{to or clock.today()}.xlsx"
+    out = io.BytesIO()
+    wb.save(out)  # ID numbers stay masked in every export
     return Response(
-        "﻿" + out.getvalue(),
-        media_type="text/csv; charset=utf-8",
+        out.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )

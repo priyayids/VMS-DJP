@@ -96,6 +96,16 @@ def test_returning_visitor_with_spaced_nik_updates_same_visitor(client, db, kios
     assert db.query(VisitRequest).filter_by(visitor_id=visitors[0].id).count() == 2
 
 
+def test_sim_with_the_same_nik_reuses_the_ktp_visitor(client, db, kiosk, refs, kiosk_device):
+    client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs))
+    sim_token = make_pending(db, kiosk_device[0].id, id_type="SIM")
+    r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, id_type="SIM", document_token=sim_token))
+    assert r.status_code == 201
+    visitors = db.query(Visitor).filter_by(id_number="3174012345670001").all()
+    assert [v.id_type for v in visitors] == ["KTP"]
+    assert db.query(VisitRequest).filter_by(visitor_id=visitors[0].id).count() == 2
+
+
 @pytest.mark.parametrize(
     "override",
     [

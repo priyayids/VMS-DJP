@@ -36,10 +36,11 @@ def needs_rehash(password_hash: str) -> bool:
     return password_hash.startswith(_BCRYPT) or _hasher.check_needs_rehash(password_hash)
 
 
-def issue_token(user_id: int) -> str:
+def issue_token(user_id: int, remember: bool = False) -> str:
     s = get_settings()
     now = clock.now()
-    payload = {"sub": str(user_id), "iat": now.timestamp(), "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
+    ttl = timedelta(days=s.jwt_remember_days) if remember else timedelta(minutes=s.jwt_ttl_minutes)
+    payload = {"sub": str(user_id), "iat": now.timestamp(), "exp": now + ttl}
     return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
 
 

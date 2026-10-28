@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     migration_database_url: str = "postgresql+psycopg://vms:vms@127.0.0.1:55432/vms"
     jwt_secret: str = Field(min_length=32)
     jwt_ttl_minutes: int = 480
+    jwt_remember_days: int = 30  # "Ingat saya" on the admin login
     timezone: str = "Asia/Jakarta"
     version_file: Path = REPO_ROOT / "VERSION"
     skip_schema_guard: bool = False

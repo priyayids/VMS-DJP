@@ -68,5 +68,5 @@ export interface LastVisit {
 export interface OcrResult {
   fields: Partial<Record<"id_number" | "name" | "birth_date" | "sex" | "nationality", string>>;
   confidence: Record<string, number>; warnings: string[]; document_token: string;
-  returning: { name: string; phone: string | null; email: string | null; company: string | null; last_visit: LastVisit | null } | null;
+  returning: { name: string; phone: string | null; email: string | null; company: string | null; last_visit: LastVisit | null; face_photo: string | null } | null;
 }

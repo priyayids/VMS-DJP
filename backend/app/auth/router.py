@@ -16,6 +16,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class LoginIn(BaseModel):
     username: str
     password: str
+    remember: bool = False
 
 
 class UserOut(BaseModel):
@@ -55,7 +56,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
     staff = load_staff(db, user)
     record(db, action="LOGIN", entity_type="user", entity_id=user.id, staff=staff)
     db.commit()
-    return LoginOut(access_token=issue_token(user.id), user=user_out(staff))
+    return LoginOut(access_token=issue_token(user.id, body.remember), user=user_out(staff))
 
 
 @router.get("/me")

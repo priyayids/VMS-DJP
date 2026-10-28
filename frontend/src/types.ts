@@ -34,7 +34,6 @@ export interface Draft {
   ocrConfidence: Record<string, number>;
   ocrWarnings: string[];
   returning: OcrResult["returning"];
-  keepContact: boolean; // returning visitor kept the stored (masked) phone/email
 }
 
 export interface Option {
@@ -82,5 +81,4 @@ export const emptyDraft = (): Draft => ({
   ocrConfidence: {},
   ocrWarnings: [],
   returning: null,
-  keepContact: false,
 });

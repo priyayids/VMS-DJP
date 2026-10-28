@@ -13,6 +13,7 @@ export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -21,8 +22,8 @@ export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
     if (busy) return;
     setBusy(true);
     try {
-      const r = await login(username.trim(), password);
-      tokens.setStaff(r.access_token);
+      const r = await login(username.trim(), password, remember);
+      tokens.setStaff(r.access_token, remember);
       onLogin(r.user);
       navigate(homeFor(r.user), { replace: true });
     } catch (err) {
@@ -40,8 +41,7 @@ export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
         </svg>
         <div>
           <p>Direktorat Jenderal Pajak</p>
-          <h2>Buku Tamu Digital</h2>
-          <span>Persetujuan kunjungan, check-in petugas keamanan, dan laporan dalam satu tempat.</span>
+          <h2>Visitor Management System</h2>
         </div>
       </div>
       <div className="a-login-panel">
@@ -62,6 +62,10 @@ export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
               </button>
             </div>
           </Field>
+          <label className="a-remember">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Ingat saya
+          </label>
           {error && <p className="a-error block" role="alert">{error}</p>}
           <Button kind="primary" type="submit" disabled={busy} icon={<LogIn size={18} />}>{busy ? "Memeriksa…" : "Masuk"}</Button>
         </form>

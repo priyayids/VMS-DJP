@@ -134,3 +134,15 @@ def test_legacy_bcrypt_wrong_password_401(client, db):
     u.password_hash = bcrypt.hashpw(b"old-pass-123", bcrypt.gensalt(4)).decode()
     db.flush()
     assert client.post("/api/v1/auth/login", json={"username": u.username, "password": "nope"}).status_code == 401
+
+
+def test_remember_me_issues_a_thirty_day_token(client, db):
+    import jwt
+
+    u = make_user(db)
+    short = client.post("/api/v1/auth/login", json={"username": u.username, "password": "secret-pass"}).json()
+    long = client.post(
+        "/api/v1/auth/login", json={"username": u.username, "password": "secret-pass", "remember": True}
+    ).json()
+    ttl = lambda t: (lambda p: p["exp"] - p["iat"])(jwt.decode(t["access_token"], options={"verify_signature": False}))  # noqa: E731
+    assert abs(ttl(short) - 8 * 3600) < 2 and abs(ttl(long) - 30 * 24 * 3600) < 2  # exp is whole seconds

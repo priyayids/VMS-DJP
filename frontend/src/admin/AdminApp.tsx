@@ -30,7 +30,7 @@ const NAV: NavItem[] = [
   { path: "visitors", label: "Pengunjung", icon: UserSquare2, show: (c) => c("visit.approve") || c("visitor.edit") || c("visitor.view_id"), element: <Visitors /> },
   { path: "report", label: "Laporan", icon: FileSpreadsheet, show: (c) => c("report.export"), element: <Report /> },
   { path: "log", label: "Log Aktivitas", icon: ScrollText, show: (c) => c("audit.view"), element: <Log /> },
-  { path: "users", label: "Pengguna & Peran", icon: Users, show: (c) => c("user.manage") || c("role.manage"), element: <UsersPage /> },
+  { path: "users", label: "Pengguna & Role", icon: Users, show: (c) => c("user.manage") || c("role.manage"), element: <UsersPage /> },
   { path: "master", label: "Master Data", icon: Database, show: (c) => c("master.manage"), element: <Master /> },
 ];
 
@@ -98,7 +98,7 @@ function Shell() {
     <div className="a-shell">
       <aside className="a-side">
         <img src="/logo-djp.png" alt="Kementerian Keuangan · Direktorat Jenderal Pajak" className="a-logo" />
-        <p className="a-app-name">Buku Tamu Digital</p>
+        <p className="a-app-name">Visitor Management System</p>
         <nav>
           {nav.map(({ path, label, icon: Icon }) => (
             <NavLink key={path} to={`/admin/${path}`} className={({ isActive }) => (isActive ? "on" : "")}>

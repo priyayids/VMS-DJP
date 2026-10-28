@@ -1,5 +1,6 @@
-// One fetch wrapper for the whole UI. Admin auth: JWT in sessionStorage (per tab). Kiosk auth: device token in
-// localStorage (set once per kiosk PC). Errors surface as ApiError with the backend's stable `detail` code.
+// One fetch wrapper for the whole UI. Admin auth: JWT in sessionStorage (per tab), or localStorage with "Ingat saya".
+// Kiosk auth: device token in localStorage (set once per kiosk PC). Errors surface as ApiError with the backend's
+// stable `detail` code.
 
 const STAFF_KEY = "djp-vms-staff-token";
 const KIOSK_KEY = "djp-vms-kiosk-token";
@@ -13,8 +14,12 @@ export class ApiError extends Error {
 }
 
 export const tokens = {
-  staff: () => sessionStorage.getItem(STAFF_KEY),
-  setStaff: (t: string | null) => (t ? sessionStorage.setItem(STAFF_KEY, t) : sessionStorage.removeItem(STAFF_KEY)),
+  staff: () => sessionStorage.getItem(STAFF_KEY) ?? localStorage.getItem(STAFF_KEY),
+  setStaff: (t: string | null, remember = false) => {
+    sessionStorage.removeItem(STAFF_KEY);
+    localStorage.removeItem(STAFF_KEY);
+    if (t) (remember ? localStorage : sessionStorage).setItem(STAFF_KEY, t);
+  },
   kiosk: () => localStorage.getItem(KIOSK_KEY),
   setKiosk: (t: string) => localStorage.setItem(KIOSK_KEY, t),
 };
@@ -72,7 +77,7 @@ const qs = (params: Record<string, string | number | boolean | null | undefined>
 };
 export { qs };
 
-/** Authenticated binary (images, PDF, CSV) as an object URL; the caller revokes it. */
+/** Authenticated binary (images, PDF, Excel) as an object URL; the caller revokes it. */
 export async function blobUrl(path: string): Promise<string> {
   const res = await raw("GET", path);
   return URL.createObjectURL(await res.blob());

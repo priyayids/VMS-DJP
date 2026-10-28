@@ -56,8 +56,10 @@ docker compose --profile legacy down legacy-mysql      # the RAM copy is gone wi
 docker compose exec db pg_dump -U vms -Fc vms > backups\vms-%DATE%.dump
 docker run --rm -v djp-vms_media:/m -v ${PWD}\backups:/b alpine tar czf /b/media-%DATE%.tgz -C /m .
 ```
-Back up both: the database and the `media` volume (ID images and face photos). Keep them as confidential as the
-system itself (UU PDP).
+Back up both: the database and the `media` volume (ID images and face photos), at the same time and as a pair: the
+files are only reachable through their database rows. Keep them as confidential as the system itself (UU PDP): put
+the Docker data and the backups on an encrypted disk (e.g. BitLocker on the host) and limit who can log in to the
+server, since files on disk bypass the app's permissions.
 
 ## 6. Upgrade and rollback
 - **Upgrade:**
@@ -73,3 +75,7 @@ system itself (UU PDP).
   Downgrade migrations are not relied on to protect data.
 
 Images are tagged with `VMS_VERSION`, never only `latest`.
+
+The admin pages keep a Server-Sent Events stream open (`/api/v1/events`) for live lists. Caddy passes
+`text/event-stream` through unbuffered; any other proxy in front must not buffer or time it out (the server sends a
+keep-alive comment every 25 s).

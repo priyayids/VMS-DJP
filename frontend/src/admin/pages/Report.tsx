@@ -18,7 +18,7 @@ export function Report() {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const filters = { from, to, status: status || undefined, q };
-  // shortcut: the table shows the first 200 rows of the range; the CSV export contains all of them
+  // shortcut: the table shows the first 200 rows of the range; the Excel export contains all of them
   const { data, error } = useLoad(() => api.report({ ...filters, limit: 200 }), [from, to, status, q]);
   const rows = data?.items ?? [];
   const finished = rows.filter((x) => x.first_check_in && x.last_check_out);
@@ -26,10 +26,10 @@ export function Report() {
     ? Math.round(finished.reduce((t, x) => t + (new Date(x.last_check_out!).getTime() - new Date(x.first_check_in!).getTime()), 0) / finished.length / 60000)
     : 0;
 
-  const exportCsv = async () => {
+  const exportXlsx = async () => {
     setBusy(true);
     try {
-      await download(api.reportCsvPath(filters), `laporan-kunjungan_${from}_${to}.csv`); // audited on the server
+      await download(api.reportXlsxPath(filters), `laporan-kunjungan_${from}_${to}.xlsx`); // audited on the server
       toast(`${data?.total ?? 0} baris diekspor`);
     } catch (e) {
       toast(errorMessage(e), "err");
@@ -41,7 +41,7 @@ export function Report() {
   return (
     <>
       <PageHeader title="Laporan Kunjungan" sub="Riwayat kunjungan. Nomor identitas disamarkan; setiap ekspor tercatat di log aktivitas."
-        actions={<Button kind="navy" icon={<Download size={18} />} onClick={exportCsv} disabled={!data?.total || busy}>Ekspor CSV</Button>} />
+        actions={<Button kind="navy" icon={<Download size={18} />} onClick={exportXlsx} disabled={!data?.total || busy}>Ekspor Excel</Button>} />
       <Card>
         <div className="a-filters">
           <Field label="Dari tanggal"><input type="date" className="a-input" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>

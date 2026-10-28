@@ -100,7 +100,7 @@ def test_returning_visitor_prefill(client, db, kiosk, fake_ocr):
     db.add(VisitDevice(visit_request_id=visit.id, type="Laptop", brand="Dell", purpose="Konfigurasi"))
     db.flush()
     body = ocr(client, kiosk, [FRONT]).json()
-    assert body["returning"]["phone"] == "0812•••••890"
+    assert body["returning"]["phone"] == "081234567890"
     last = body["returning"]["last_visit"]
     assert (last["purpose_id"], last["details"], last["devices"]) == (
         visit.purpose_id,
@@ -152,13 +152,12 @@ def _visitor(db):
     return v
 
 
-def test_returning_prefill_masks_contact_and_is_audited(client, db, kiosk, fake_ocr):
+def test_returning_prefill_gives_stored_contact_and_is_audited(client, db, kiosk, fake_ocr):
     from app.audit.models import AuditEvent
 
     v = _visitor(db)
     body = ocr(client, kiosk, [FRONT]).json()
-    assert body["returning"]["phone"] == "0812•••••890" and body["returning"]["email"] == "b•••@contoh.test"
-    assert "081234567890" not in str(body)
+    assert body["returning"]["phone"] == "081234567890" and body["returning"]["email"] == "budi@contoh.test"
     assert db.query(AuditEvent).filter_by(action="KIOSK_RETURNING_LOOKUP", entity_id=v.id).count() == 1
 
 
@@ -173,3 +172,36 @@ def test_no_prefill_when_the_number_is_uncertain(client, db, kiosk, monkeypatch)
     monkeypatch.setattr(ocr_router, "read_lines", lambda img: mismatch)
     body = ocr(client, kiosk, [FRONT]).json()
     assert "nik_dob_mismatch" in body["warnings"] and body["returning"] is None
+
+
+def test_sim_scan_finds_the_ktp_visitor_by_nik(client, db, kiosk, monkeypatch):
+    # Since 2024 a renewed SIM carries the holder's NIK: same person, same visitor.
+    _visitor(db)
+    sim = [
+        Line(t, 0.97, (0, i * 40, 400, i * 40 + 30)) for i, t in enumerate(["SURAT IZIN MENGEMUDI", NIK, "Nama : BUDI"])
+    ]
+    monkeypatch.setattr(ocr_router, "read_lines", lambda img: sim)
+    body = ocr(client, kiosk, [FRONT], id_type="SIM").json()
+    assert body["returning"]["name"] == "BUDI CONTOH"
+
+
+def test_only_ktp_and_sim_share_a_number(db):
+    v = _visitor(db)
+    assert ocr_router.find_visitor(db, "SIM", NIK) == v
+    assert ocr_router.find_visitor(db, "PASPOR", NIK) is None
+
+
+def test_returning_prefill_includes_the_latest_face_photo(client, db, kiosk, fake_ocr, media):
+    from app.documents import storage
+    from app.visitors.models import VisitorDocument
+
+    v = _visitor(db)
+    assert ocr(client, kiosk, [FRONT]).json()["returning"]["face_photo"] is None  # none on record yet
+    for i, data in enumerate((b"old-photo", b"new-photo")):
+        key = f"visitors/{v.id}/face_photo/{i}.jpg"
+        storage.write(key, data)
+        db.add(VisitorDocument(visitor_id=v.id, kind="FACE_PHOTO", source="CAMERA", storage_key=key, sha256=str(i),
+                               mime="image/jpeg", captured_at=clock.now() + timedelta(minutes=i)))  # fmt: skip
+    db.flush()
+    photo = ocr(client, kiosk, [FRONT]).json()["returning"]["face_photo"]
+    assert photo == "data:image/jpeg;base64," + base64.b64encode(b"new-photo").decode()

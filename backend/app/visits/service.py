@@ -14,7 +14,7 @@ from app.masters.models import EscortStaff, Floor, MasterItem, VisitPurpose
 from app.users.queries import seksi_pkl_options
 from app.visitors import validation
 from app.visitors.models import Visitor, VisitorDocument
-from app.visitors.router import IdType, resolve_company
+from app.visitors.router import IdType, find_visitor, resolve_company
 from app.visits.models import VisitDevice, VisitRequest
 
 TICKET_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: tickets are read aloud and typed
@@ -129,12 +129,7 @@ def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> tuple[VisitRe
         raise HTTPException(422, "invalid_reference")
 
     company = resolve_company(db, body.company)
-    visitor = (
-        db.query(Visitor)
-        .filter_by(id_type=body.id_type, id_number=body.id_number, deleted_at=None)
-        .with_for_update()
-        .one_or_none()
-    )
+    visitor = find_visitor(db, body.id_type, body.id_number, lock=True)
     if body.keep_contact:
         if visitor is None or not (visitor.phone and visitor.email):
             raise HTTPException(422, "contact_required")

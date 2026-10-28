@@ -8,8 +8,8 @@ import { Avatar, Card, fmtAgo, fmtDuration, fmtTime, PageHeader } from "../ui";
 export function Dashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { data: s, error } = useLoad(dashboard);
-  const { data: inside } = useLoad(() => attendance("inside"));
+  const { data: s, error } = useLoad(dashboard, [], true);
+  const { data: inside } = useLoad(() => attendance("inside"), [], true);
   const greet = new Date().getHours() < 11 ? "Selamat pagi" : new Date().getHours() < 15 ? "Selamat siang" : "Selamat sore";
   const max = Math.max(1, ...(s?.last7.map((d) => d.count) ?? []));
   const todayKey = s?.last7.at(-1)?.date;

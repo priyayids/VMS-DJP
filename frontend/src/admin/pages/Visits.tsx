@@ -20,9 +20,9 @@ export function Visits() {
   const [scanning, setScanning] = useState(false);
   const [tab, setTab] = useState<ListTab>("expected");
   const input = useRef<HTMLInputElement>(null);
-  const expected = useLoad(() => api.visits({ status: "APPROVED", date: today(), limit: 200 }));
-  const inside = useLoad(() => api.attendance("inside"));
-  const left = useLoad(() => api.attendance("left_today"));
+  const expected = useLoad(() => api.visits({ status: "APPROVED", date: today(), limit: 200 }), [], true);
+  const inside = useLoad(() => api.attendance("inside"), [], true);
+  const left = useLoad(() => api.attendance("left_today"), [], true);
   const reload = () => { expected.reload(); inside.reload(); left.reload(); };
 
   const lookup = async (raw: string) => {

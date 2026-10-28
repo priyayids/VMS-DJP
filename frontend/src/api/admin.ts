@@ -4,8 +4,8 @@ import type {
   VisitDetail, VisitRow, VisitorDetail, VisitorOut,
 } from "./types";
 
-export const login = (username: string, password: string) =>
-  request<{ access_token: string; user: Me }>("POST", "/auth/login", { username, password }, "none");
+export const login = (username: string, password: string, remember: boolean) =>
+  request<{ access_token: string; user: Me }>("POST", "/auth/login", { username, password, remember }, "none");
 export const me = () => request<Me>("GET", "/auth/me");
 export const version = () => request<{ version: string; schema_revision: string | null }>("GET", "/api/version", undefined, "none");
 
@@ -61,4 +61,4 @@ export const audit = (p: { from?: string; to?: string; q?: string; action?: stri
   request<Page<AuditOut>>("GET", `/audit${qs(p)}`);
 export const report = (p: { from?: string; to?: string; status?: Status; q?: string; limit?: number; offset?: number }) =>
   request<Page<ReportRow>>("GET", `/reports/visits${qs(p)}`);
-export const reportCsvPath = (p: { from?: string; to?: string; status?: Status; q?: string }) => `/reports/visits.csv${qs(p)}`;
+export const reportXlsxPath = (p: { from?: string; to?: string; status?: Status; q?: string }) => `/reports/visits.xlsx${qs(p)}`;

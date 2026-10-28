@@ -38,7 +38,10 @@ export function Review() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"" | "network" | "expired" | "desk">("");
   const mounted = useRef(true);
-  useEffect(() => () => void (mounted.current = false), []);
+  useEffect(() => {
+    mounted.current = true; // StrictMode remounts after the cleanup below: without this the ticket is never shown
+    return () => void (mounted.current = false);
+  }, []);
   const inFlight = useRef(false); // guards double taps before React re-renders the disabled button
 
   const fmt = (d: string) => new Date(d + "T00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -53,12 +56,13 @@ export function Review() {
       const devices = d.bringsDevices ? d.devices : null;
       const { ticket_code } = await registerVisit({
         id_type: d.idType!, id_number: d.idNumber, name: d.name, company: d.company,
-        ...(d.keepContact ? {} : { phone: d.phone, email: d.email }), keep_contact: d.keepContact,
+        phone: d.phone, email: d.email,
         purpose_id: Number(d.purposeId), floor_id: Number(d.floorId),
         start_date: d.startDate, end_date: d.multiDay ? d.endDate : d.startDate, details: d.details,
         document_number: d.docNumber || null, devices,
         escort_staff_id: devices ? Number(d.staffId) : null, seksi_pkl_user_id: devices ? Number(d.seksiPkl) : null,
-        entry_mode: d.entryMode, document_token: d.documentToken!, face_photo: d.photo?.split(",", 2)[1] ?? null,
+        entry_mode: d.entryMode, document_token: d.documentToken!, // a kept photo from the record isn't uploaded again: the visit falls back to the visitor's latest one
+        face_photo: d.photo && d.photo !== d.returning?.face_photo ? d.photo.split(",", 2)[1] : null,
       });
       if (!mounted.current) return; // the kiosk was reset meanwhile: never show this ticket to the next visitor
       setTicket(ticket_code);

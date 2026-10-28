@@ -32,7 +32,7 @@ export function UsersPage() {
   ];
   return (
     <>
-      <PageHeader title="Pengguna & Peran" sub="Akun petugas dan izin tiap peran. Server memeriksa izin di setiap tindakan." />
+      <PageHeader title="Pengguna & Role" sub="Akun petugas dan izin tiap peran. Server memeriksa izin di setiap tindakan." />
       {items.length > 1 && <div className="a-toolbar plain"><Tabs<Tab> value={tab} onChange={setTab} items={items} /></div>}
       {tab === "users" ? <UsersTab roles={roles ?? []} /> : <RolesTab roles={roles ?? []} onChanged={reloadRoles} />}
     </>

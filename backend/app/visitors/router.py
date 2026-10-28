@@ -107,6 +107,20 @@ def visitor_out(db: Session, v: Visitor, n: int | None = None, last: datetime | 
     )
 
 
+NIK_CARDS = ("KTP", "SIM")  # since 2024 a renewed SIM carries the holder's NIK: one person, one visitor
+
+
+def find_visitor(db: Session, id_type: str, id_number: str, lock: bool = False) -> Visitor | None:
+    """The live visitor with this number; KTP and SIM match each other (prefer the same card type)."""
+    types = NIK_CARDS if id_type in NIK_CARDS else (id_type,)
+    q = (
+        db.query(Visitor)
+        .filter(Visitor.id_type.in_(types), Visitor.id_number == id_number, Visitor.deleted_at.is_(None))
+        .order_by(Visitor.id_type != id_type, Visitor.updated_at.desc())
+    )
+    return (q.with_for_update() if lock else q).first()
+
+
 def get_visitor(db: Session, visitor_id: int) -> Visitor:
     v = db.get(Visitor, visitor_id)
     if v is None or v.deleted_at is not None:

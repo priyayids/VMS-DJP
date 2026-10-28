@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.audit.service import record
 from app.auth.deps import Staff, current_staff
 from app.core import clock
 from app.core.db import get_db
@@ -272,27 +273,38 @@ def list_attendance(state: Literal["inside", "left_today"], db: Session = Depend
     ]
 
 
-@router.get("/visits/{visit_id}/device-form.pdf", dependencies=[Depends(current_staff)])
-def device_form_pdf(visit_id: int, db: Session = Depends(get_db)) -> Response:
+@router.get("/visits/{visit_id}/device-form.pdf")
+def device_form_pdf(visit_id: int, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)) -> Response:
     detail = get_visit(visit_id, db)
     if not detail.devices:
         raise HTTPException(404, "no_devices")
-    dates = detail.start_date.strftime("%d-%m-%Y") + (
-        "" if detail.end_date == detail.start_date else " s.d. " + detail.end_date.strftime("%d-%m-%Y")
-    )
+    visit = db.get(VisitRequest, visit_id)
+    visitor = db.get(Visitor, visit.visitor_id) if visit else None
+    if visitor is None:
+        raise HTTPException(404, "not_found")
+    # A signed declaration needs the full NIK; staff without the reveal permission get it masked, as everywhere else.
+    if "visitor.view_id" in staff.permissions:
+        id_number = visitor.id_number or "-"
+        record(
+            db,
+            action="VIEW_ID",
+            entity_type="visitor",
+            entity_id=visitor.id,
+            staff=staff,
+            detail={"via": "device_form"},
+        )
+        db.commit()
+    else:
+        id_number = mask_id(visitor.id_number).replace("•", "*").replace("–", "-")
     pdf = device_form.render(
-        ticket=detail.ticket_code,
-        visitor=detail.visitor.name,
+        name=detail.visitor.name,
+        id_number=id_number,
         company=detail.company.name if detail.company else None,
-        dates=dates,
-        purpose=detail.purpose.name if detail.purpose else None,
-        details=detail.details,
+        day=detail.start_date,
         devices=[(d.type, d.brand, d.purpose) for d in detail.devices],
         escort=detail.escort.name if detail.escort else None,
         seksi=detail.seksi_pkl.name if detail.seksi_pkl else None,
         status=detail.status,
-        decided_by=detail.decided_by.name if detail.decided_by else None,
-        decided_at=detail.decided_at,
     )
     return Response(
         pdf,
