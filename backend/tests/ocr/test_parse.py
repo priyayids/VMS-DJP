@@ -80,6 +80,104 @@ def test_sim():
     assert (p.fields["id_number"], p.fields["name"]) == ("3175041102870002", "AGUS CONTOH")
 
 
+# Real SIM layouts as the OCR returns them (fictional people and numbers).
+OLD_SIM = (  # before 2024: a 4-4-6 SIM number and numbered fields, no labels
+    "INDONESIA",
+    "SURATIZIN MENGEMUDI DRIVING LICENSE",
+    "3171-0002-123456",
+    "1. BUDI CONTOH",
+    "2 JAKARTA,05-01-2000°",
+    "3. O-PRIA",
+    "4. JL. CONTOH NO. 1",
+    "5. SWASTA",
+    "6. METRO JAYA",
+    "09-01-2028",
+)
+NEW_SIM = (  # since 2024: the holder's NIK on top, bilingual labels with the value on the next line
+    "INDONESIA",
+    "SURATIZIN MENGEMUDI DRIVINGLICENSE",
+    "3175045102870002 A",
+    "Nama/Name",
+    "SITI CONTOH",
+    "Tempat,Tgl Lahir/Place,Date ofBirth Mobil Penumpang Pribadi",
+    "BOGOR,11-02-1987 PassengercarfPersonalgoods",
+    "Gol Darah/Blood type Jenis Kelamin/Sex",
+    "WANITA",
+    "Alamat/Address",
+    "JL CONTOH RT/RW 7/9",
+    "Pekerjaan/Occupation",
+    "KARYAWAN",
+    "Diterbitkan Oleh/lssued By",
+    "POLRES BOGOR",
+    "08-01-2031",
+)
+
+
+def test_old_sim_numbered_fields():
+    p = parse("SIM", lines(*OLD_SIM))
+    assert p.fields == {"id_number": "31710002123456", "name": "BUDI CONTOH", "birth_date": "2000-01-05", "sex": "M"}
+    assert p.warnings == []
+
+
+def test_new_sim_carries_the_nik_and_is_cross_checked():
+    p = parse("SIM", lines(*NEW_SIM))
+    assert p.fields == {"id_number": "3175045102870002", "name": "SITI CONTOH", "birth_date": "1987-02-11", "sex": "F"}
+    assert p.warnings == [] and p.confidence["id_number"] >= 0.99  # NIK agrees with the printed birth date and sex
+
+
+def test_new_sim_nik_that_disagrees_with_the_birth_date_is_flagged():
+    p = parse("SIM", lines(*[t.replace("11-02-1987", "12-03-1990") for t in NEW_SIM]))
+    assert "nik_dob_mismatch" in p.warnings and p.confidence["id_number"] <= 0.5
+
+
+def at(text: str, x0: float, y0: float, x1: float, conf: float = 0.95) -> Line:
+    return Line(text, conf, (x0, y0, x1, y0 + 24))
+
+
+def test_new_sim_takes_each_value_from_under_its_label_not_from_the_same_row():
+    # SIM C prints the vehicle class in a right-hand column; it shares rows with the data but sits elsewhere.
+    raw = [
+        at("INDONESIA", 300, 20, 600),
+        at("3175045102870002", 300, 120, 640),
+        at("C", 880, 110, 920),
+        at("Nama/Name", 300, 200, 420),
+        at("Sepeda Motor <= 250 cc", 760, 200, 1000),
+        at("SITI CONTOH", 300, 230, 560),
+        at("Motor Cycle <= 250 cc", 760, 232, 1000),
+        at("Tempat, Tgl Lahir/Place, Date of Birth", 300, 270, 640),
+        at("BOGOR, 11-02-1987", 300, 300, 560),
+        at("Gol Darah/Blood type", 300, 340, 470),
+        at("Jenis Kelamin/Sex", 560, 340, 700),
+        at("-", 300, 370, 320),
+        at("WANITA", 560, 370, 680),
+        at("08-01-2031", 900, 600, 1000),
+    ]
+    p = parse("SIM", raw)
+    assert p.fields == {"id_number": "3175045102870002", "name": "SITI CONTOH", "birth_date": "1987-02-11", "sex": "F"}
+    assert p.template == "SIM-2024" and p.warnings == []
+
+
+def test_templates_are_named_in_the_result():
+    assert parse("KTP", lines("NIK : 3175041102870002", "Nama : BUDI CONTOH")).template == "KTP-el"
+    assert parse("SIM", lines(*OLD_SIM)).template == "SIM-legacy"
+    assert parse("PASPOR", lines(MRZ1, MRZ2)).template == "PASPOR-TD3"
+    assert parse("NIP", lines("BUDI CONTOH", "NIP 199001012015011001")).template == "NIP"
+
+
+def test_nip_structure_is_checked():
+    # Perka BKN 22/2007: birth date YYYYMMDD + CPNS start YYYYMM + sex (1 male, 2 female) + serial
+    ok = parse("NIP", lines("KEMENTERIAN KEUANGAN", "BUDI CONTOH", "NIP 199001012015011001"))
+    assert ok.fields == {
+        "id_number": "199001012015011001",
+        "name": "BUDI CONTOH",
+        "birth_date": "1990-01-01",
+        "sex": "M",
+    }
+    assert ok.warnings == []
+    bad = parse("NIP", lines("BUDI CONTOH", "NIP 199013012015031001"))  # month 13, sex digit 3
+    assert "nip_invalid" in bad.warnings and bad.confidence["id_number"] <= 0.4
+
+
 MRZ1 = "P<IDNCONTOH<<JOHN<ADI<<<<<<<<<<<<<<<<<<<<<<<"
 MRZ2 = "X1234567<7IDN8702115M3001019<<<<<<<<<<<<<<02"  # check digits per ICAO 9303 (7-3-1)
 
@@ -107,8 +205,13 @@ def test_passport_bad_check_digit():
 
 def test_nip_card():
     p = parse("NIP", lines("KEMENTERIAN KEUANGAN", "BUDI CONTOH", "NIP 19870211 201001 1 002"))
-    assert p.fields == {"id_number": "198702112010011002", "name": "BUDI CONTOH"}
-    assert max(p.confidence.values()) <= 0.5
+    assert p.fields == {
+        "id_number": "198702112010011002",
+        "name": "BUDI CONTOH",
+        "birth_date": "1987-02-11",
+        "sex": "M",
+    }
+    assert p.confidence["name"] <= 0.5  # the name is only "the line above the NIP": always for the visitor to check
 
 
 def test_lainnya_parses_nothing():

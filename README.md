@@ -26,6 +26,17 @@ cd ../frontend && npm install && npm run dev                       # http://loca
 - **Admin:** `http://<host>/admin`.
 - The kiosk calls the agent at `VITE_AGENT_URL` (default `http://127.0.0.1:8765`).
 
+## Admin UI rules
+- Table cells only through `frontend/src/admin/cells.tsx` (`TextCell`, `EntityCell`, `StatusCell`, `EventCell`,
+  `DateCell`, `NumberCell`, `EmptyCell`); number and date columns are right-aligned.
+- Every code shown to people (activity, status, ID type, role) goes through `frontend/src/admin/labels.ts`; unknown
+  codes fall back to title case and warn in development.
+- Names and companies are re-cased for display only (`frontend/src/admin/format.ts`); stored values never change.
+- Colour on values: five tokens in `admin.css` (`neutral`, `success`, `warning`, `danger`, `info`), one `Badge`.
+  Settled states get a dot, states that need action get a badge.
+- Admin class names must not reuse kiosk names from `styles.css` (e.g. `.muted` is the kiosk's 24px text).
+- Account-menu concept for a top bar: `mockup/admin-account-topbar.html` (the app keeps it in the sidebar).
+
 ## Tests
 - Backend: `cd backend && uv run pytest`
 - Agent: `cd agent && uv run pytest`

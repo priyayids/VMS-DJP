@@ -5,7 +5,9 @@ import { errorMessage } from "../../api/errors";
 import type { RoleOut, UserRow } from "../../api/types";
 import { useAuth } from "../AdminApp";
 import { useLoad } from "../useLoad";
-import { Avatar, Badge, Button, Card, Drawer, Field, Modal, PageHeader, Table, Tabs, Toggle, useToast } from "../ui";
+import { EntityCell, StatusCell, TextCell } from "../cells";
+import { humanize, roleLabel } from "../labels";
+import { Badge, Button, Card, Drawer, Field, Modal, PageHeader, Table, Tabs, Toggle, useToast } from "../ui";
 
 export const PERMISSION_LABEL: Record<string, string> = {
   "visit.approve": "Menyetujui / menolak kunjungan",
@@ -51,9 +53,9 @@ function UsersTab({ roles }: { roles: RoleOut[] }) {
           rows={data?.items ?? []}
           onRowClick={setEditing}
           columns={[
-            { key: "n", header: "Nama", render: (u) => <div className="a-person"><Avatar name={u.name} size={36} /><div><b>{u.name}</b><span>@{u.username}</span></div></div> },
-            { key: "r", header: "Peran", render: (u) => <Badge tone={u.role_code === "SUPER_ADMIN" ? "navy" : "blue"}>{roles.find((r) => r.id === u.role_id)?.name ?? u.role_code}</Badge> },
-            { key: "s", header: "Status", width: 120, render: (u) => (u.active ? <Badge tone="green">Aktif</Badge> : <Badge>Nonaktif</Badge>) },
+            { key: "n", header: "Nama", render: (u) => <EntityCell name={u.name} sub={`@${u.username}`} /> },
+            { key: "r", header: "Peran", render: (u) => <TextCell value={roles.find((r) => r.id === u.role_id)?.name ?? roleLabel(u.role_code)} /> },
+            { key: "s", header: "Status", width: 120, render: (u) => <StatusCell status={u.active ? "ACTIVE" : "INACTIVE"} /> },
             { key: "e", header: "", width: 60, align: "right", render: () => <Pencil size={16} className="a-row-ico" /> },
           ]}
         />
@@ -171,13 +173,13 @@ function RolesTab({ roles, onChanged }: { roles: RoleOut[]; onChanged: () => voi
           <thead>
             <tr>
               <th>Izin</th>
-              {roles.map((r) => <th key={r.id} style={{ textAlign: "center" }}>{r.name}{r.is_system && <><br /><Badge tone="navy">sistem</Badge></>}</th>)}
+              {roles.map((r) => <th key={r.id} style={{ textAlign: "center" }}>{r.name}{r.is_system && <><br /><Badge>Sistem</Badge></>}</th>)}
             </tr>
           </thead>
           <tbody>
             {perms?.map((p) => (
               <tr key={p}>
-                <td>{PERMISSION_LABEL[p] ?? p}<br /><code className="a-muted small">{p}</code></td>
+                <td><TextCell value={PERMISSION_LABEL[p] ?? humanize(p)} /></td>
                 {roles.map((r) => (
                   <td key={r.id} style={{ textAlign: "center" }}>
                     <input type="checkbox" aria-label={`${r.name}: ${p}`} checked={grants[r.id]?.has(p) ?? false}

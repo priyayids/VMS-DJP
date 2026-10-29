@@ -7,7 +7,10 @@ import type {
 export const login = (username: string, password: string, remember: boolean) =>
   request<{ access_token: string; user: Me }>("POST", "/auth/login", { username, password, remember }, "none");
 export const me = () => request<Me>("GET", "/auth/me");
-export const version = () => request<{ version: string; schema_revision: string | null }>("GET", "/api/version", undefined, "none");
+export const setMyPhoto = (image: string) => request<Me>("PUT", "/auth/me/photo", { image });
+export const removeMyPhoto = () => request<Me>("DELETE", "/auth/me/photo");
+export const changeMyPassword = (current_password: string, new_password: string, remember: boolean) =>
+  request<{ access_token: string }>("POST", "/auth/me/password", { current_password, new_password, remember });
 
 export const dashboard = () => request<Dashboard>("GET", "/dashboard");
 

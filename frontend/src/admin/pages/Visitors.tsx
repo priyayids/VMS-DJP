@@ -3,12 +3,13 @@ import { Eye, IdCard, Pencil } from "lucide-react";
 import * as api from "../../api/admin";
 import { errorMessage } from "../../api/errors";
 import type { IdType, VisitorOut } from "../../api/types";
+import { DateCell, EmptyCell, EntityCell, NumberCell, StatusCell, TextCell } from "../cells";
+import { companyName, personName } from "../format";
+import { ID_FORMAT, ID_LABEL } from "../labels";
 import { useAuth } from "../AdminApp";
 import { useBlobUrl } from "../blob";
 import { useLoad } from "../useLoad";
-import { Avatar, Badge, Button, Card, Drawer, Field, fmtDate, fmtRange, KV, PageHeader, SearchInput, StatusBadge, Table, useToast } from "../ui";
-
-const ID_LABEL: Record<IdType, string> = { KTP: "KTP", SIM: "SIM", NIP: "NIP", PASPOR: "Paspor", LAINNYA: "Lainnya" };
+import { Button, Card, Drawer, FacePhoto, Field, fmtRange, KV, PageHeader, SearchInput, Table, useToast } from "../ui";
 
 export function Visitors() {
   const [q, setQ] = useState("");
@@ -31,15 +32,13 @@ export function Visitors() {
           onRowClick={(v) => setOpenId(v.id)}
           selectedId={openId}
           columns={[
-            { key: "n", header: "Nama", render: (v) => <div className="a-person"><Avatar name={v.name} size={36} /><div><b>{v.name}</b><span>{v.email ?? "–"}</span></div></div> },
-            { key: "i", header: "Identitas", render: (v) => (
-              <span className="a-row tight"><Badge tone="blue">{ID_LABEL[v.id_type]}</Badge><code className="a-mono">{v.id_number_masked}</code>
-                {v.needs_review && <Badge tone="yellow">tinjau</Badge>}</span>
-            ) },
-            { key: "c", header: "Instansi", render: (v) => v.company?.name ?? "–" },
-            { key: "p", header: "No. HP", render: (v) => v.phone ?? "–" },
-            { key: "k", header: "Kunjungan", align: "right", width: 110, render: (v) => v.visit_count },
-            { key: "l", header: "Terakhir", width: 140, render: (v) => (v.last_visit_at ? fmtDate(v.last_visit_at) : "–") },
+            { key: "n", header: "Nama", render: (v) => <EntityCell name={v.name} sub={v.email} /> },
+            { key: "i", header: "Identitas", render: (v) => <TextCell value={`${ID_LABEL[v.id_type]} ${v.id_number_masked}`} mono /> },
+            { key: "r", header: "Tinjauan", width: 140, render: (v) => (v.needs_review ? <StatusCell status="NEEDS_REVIEW" /> : <EmptyCell />) },
+            { key: "c", header: "Instansi", render: (v) => <TextCell value={v.company?.name} kind="company" /> },
+            { key: "p", header: "No. HP", render: (v) => <TextCell value={v.phone} /> },
+            { key: "k", header: "Kunjungan", align: "right", width: 110, render: (v) => <NumberCell value={v.visit_count} /> },
+            { key: "l", header: "Terakhir", align: "right", width: 140, render: (v) => <DateCell value={v.last_visit_at} mode="date" /> },
           ]}
         />
       </Card>
@@ -71,10 +70,10 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => voi
   };
 
   return (
-    <Drawer open onClose={onClose} title={v.name} sub={v.company?.name}
+    <Drawer open onClose={onClose} title={personName(v.name)} sub={v.company && companyName(v.company.name)}
       footer={can("visitor.edit") ? <Button kind="navy" icon={<Pencil size={16} />} onClick={() => onEdit(v)}>Ubah data</Button> : <Button onClick={onClose}>Tutup</Button>}>
       <div className="a-visitor-head">
-        <Avatar name={v.name} photo={faceUrl} size={96} />
+        <FacePhoto name={personName(v.name)} photo={faceUrl} size={96} />
         <div className="a-stats-inline compact">
           <div><b>{v.visit_count}</b><span>Pendaftaran</span></div>
         </div>
@@ -88,8 +87,19 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => voi
         </KV>
         <KV k="No. HP">{v.phone}</KV>
         <KV k="Email">{v.email}</KV>
-        {v.needs_review && <KV k="Catatan">Nomor identitas perlu ditinjau (data lama tidak lengkap/tidak sesuai format)</KV>}
       </Card>
+      {v.review && (
+        <div className="a-review" role="note">
+          <b>Perlu ditinjau: {v.review.field === "name" ? "nama" : `nomor ${ID_LABEL[v.id_type]}`}</b>
+          <p>{v.review.problem}</p>
+          {v.review.expected && <p>Format yang benar: <strong>{v.review.expected}</strong>.</p>}
+          <p className="a-muted">
+            {v.review.field === "name"
+              ? "Perbaiki lewat Ubah data. Tanda ini hilang setelah data disimpan."
+              : "Cocokkan dengan kartu asli pengunjung, lalu isi nomor yang benar lewat Ubah data → Ganti nomor identitas. Tanda ini hilang setelah nomor yang sesuai format disimpan."}
+          </p>
+        </div>
+      )}
       {card && can("visitor.view_id") && (
         <Card title={<span className="a-row tight"><IdCard size={18} /> Kartu identitas terakhir</span>}>
           {cardUrl ? <img className="a-idcard-img" src={cardUrl} alt="Kartu identitas" />
@@ -102,7 +112,7 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => voi
             <li key={r.id} className="static">
               <code className="a-ticket">{r.ticket_code}</code>
               <div><b>{fmtRange(r.start_date, r.end_date)}</b></div>
-              <StatusBadge status={r.status} />
+              <StatusCell status={r.status} />
             </li>
           ))}
         </ul>
@@ -114,7 +124,7 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => voi
 function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({ name: initial.name, phone: initial.phone ?? "", email: initial.email ?? "", company: initial.company?.name ?? "" });
-  const [changeId, setChangeId] = useState(false);
+  const [changeId, setChangeId] = useState(initial.review?.field === "id_number"); // a bad number is the thing to fix
   const [idType, setIdType] = useState<IdType>(initial.id_type);
   const [idNumber, setIdNumber] = useState("");
   const [busy, setBusy] = useState(false);
@@ -141,6 +151,7 @@ function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClo
     <Drawer open onClose={onClose} title="Ubah data pengunjung"
       footer={<><Button onClick={onClose}>Batal</Button><Button kind="primary" disabled={busy} onClick={save}>Simpan</Button></>}>
       <div className="a-form">
+        {initial.review && <div className="a-review" role="note"><b>Yang perlu diperbaiki</b><p>{initial.review.problem}</p></div>}
         <Field label="Nama lengkap"><input className="a-input" value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Instansi / perusahaan"><input className="a-input" value={f.company} onChange={(e) => set({ company: e.target.value })} /></Field>
         <Field label="No. HP"><input className="a-input" value={f.phone} inputMode="tel" onChange={(e) => set({ phone: e.target.value })} /></Field>
@@ -152,7 +163,7 @@ function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClo
                 {Object.entries(ID_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </Field>
-            <Field label="Nomor identitas baru"><input className="a-input a-mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} /></Field>
+            <Field label="Nomor identitas baru" hint={`Format: ${ID_FORMAT[idType]}`}><input className="a-input a-mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} /></Field>
           </>
         ) : (
           <button className="a-link" onClick={() => setChangeId(true)}>Ganti nomor identitas</button>

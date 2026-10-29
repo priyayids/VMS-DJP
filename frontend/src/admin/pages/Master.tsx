@@ -4,6 +4,7 @@ import * as api from "../../api/admin";
 import { errorMessage } from "../../api/errors";
 import type { MasterItem } from "../../api/types";
 import { useLoad } from "../useLoad";
+import { TextCell } from "../cells";
 import { Badge, Button, Card, PageHeader, Toggle, useToast } from "../ui";
 
 const LISTS: { id: api.MasterKind; label: string; icon: typeof Tag; desc: string }[] = [
@@ -68,8 +69,8 @@ export function Master() {
                   <EditRow key={i.id} item={edit} onChange={setEdit} onSave={save} onCancel={() => setEdit(null)} />
                 ) : (
                   <tr key={i.id} className={i.active ? "" : "inactive"}>
-                    <td><b>{i.name}</b></td>
-                    <td className="a-muted">{i.description ?? "–"}</td>
+                    <td><TextCell value={i.name} /></td>
+                    <td><TextCell value={i.description} /></td>
                     <td><Toggle on={i.active} label={`Aktifkan ${i.name}`} onChange={(v) => persist({ ...i, active: v }, v ? `${i.name} diaktifkan` : `${i.name} dinonaktifkan`)} /></td>
                     <td style={{ textAlign: "right" }}><Button small icon={<Pencil size={14} />} onClick={() => setEdit(i)}>Ubah</Button></td>
                   </tr>
@@ -77,7 +78,7 @@ export function Master() {
               )}
             </tbody>
           </table>
-          {items && items.every((i) => !i.active) && <div className="a-empty-sm"><Badge tone="red">Tidak ada item aktif — kiosk tidak menampilkan pilihan ini</Badge></div>}
+          {items && items.every((i) => !i.active) && <div className="a-empty-sm"><Badge tone="danger">Tidak ada item aktif — kiosk tidak menampilkan pilihan ini</Badge></div>}
         </Card>
       </div>
     </>

@@ -45,11 +45,14 @@ uv run vms-import --dump backup_djp_YYYY_MM_DD.sql --media <legacy>/public/image
 ## OCR
 - Engine: RapidOCR (PaddleOCR models on onnxruntime, shipped inside the wheel). It runs offline on the server; card
   images never leave it.
-- Parsers live in `app/ocr/parse.py` and are tested on synthetic text only.
+- Parsers live in `app/ocr/parse.py`, one template per public card format (`KTP-el`, `SIM-2024`, `SIM-legacy`,
+  `NIP`, `PASPOR-TD3`). Which field each reads, from where, and how it is checked: `../docs/ocr-card-templates.md`.
+  Tested on synthetic text only.
 - To measure on real scans **on this machine**: `uv run python scripts/ocr_benchmark.py KTP front.png back.png`. It
   prints booleans and timings, never card text.
 - About 5 s per card (two faces) on CPU.
-- The NIP parser is generic (no sample card yet), so its confidence is capped at 0.5.
+- The NIP is checked against its own structure (birth date, CPNS start, sex digit); the name next to it is a guess
+  (no sample card yet), so it stays highlighted.
 - The Chinese recognition model drops the spaces between Latin words. `engine.py` puts them back from the gaps in the
   line image (`_respace`).
 - Passports: the MRZ gives name, number, birth date, sex and nationality. `tests/ocr/conftest.py::render_passport`
@@ -61,6 +64,21 @@ uv run vms-import --dump backup_djp_YYYY_MM_DD.sql --media <legacy>/public/image
 - When the scanned number reads cleanly and exists, `/kiosk/ocr` returns the stored name, phone, email, company, last
   visit and latest face photo **unmasked** (owner's decision, 2026-10-28). Every lookup is audited.
 - A face photo kept on the kiosk is not uploaded again; the visit falls back to the visitor's latest photo.
+
+## Visitors flagged for review
+`visitor.needs_review` marks a record a person must check. Two causes:
+- The ID number breaks its format (`app/visitors/validation.py` `_ID_RULES`): mostly legacy imports (KTP numbers
+  of 18 digits, which look like a NIP, or empty / wrong-length numbers).
+- The kiosk received a different name for a known ID number.
+
+`VisitorOut.review` explains the flag as `{field: "id_number" | "name", problem, expected}`; `expected` comes from
+`ID_FORMAT`, the plain-language version of the rules. A staff edit clears the flag unless the number still breaks
+its rule.
+
+## Audit log
+`audit_event` is insert-only for the runtime role. `GET /api/v1/audit` adds `entity_name` per row (visitor, user,
+role, or the visitor of a visit; one query per type on the page), so the admin log reads as sentences. Details hold
+field names, never values.
 
 ## Live updates (admin)
 `GET /api/v1/events` is a Server-Sent Events stream for signed-in staff. Statement-level triggers on `visit_request`

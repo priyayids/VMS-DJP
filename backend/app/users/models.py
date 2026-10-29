@@ -18,4 +18,5 @@ class AppUser(Timestamps, Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Tokens issued before this are rejected, so a password reset ends every open session.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    photo_key: Mapped[str | None] = mapped_column(String(255))  # media key of the profile photo (256 px JPEG)
     legacy_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)

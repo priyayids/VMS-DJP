@@ -5,6 +5,7 @@ const MESSAGES: Record<string, string> = {
   network: "Tidak dapat terhubung ke server. Periksa jaringan.",
   validation: "Data belum lengkap atau formatnya salah.",
   bad_credentials: "Nama pengguna atau kata sandi salah.",
+  wrong_password: "Kata sandi saat ini salah.",
   invalid_token: "Sesi berakhir. Silakan masuk kembali.",
   user_inactive: "Akun dinonaktifkan.",
   forbidden: "Anda tidak memiliki izin untuk tindakan ini.",

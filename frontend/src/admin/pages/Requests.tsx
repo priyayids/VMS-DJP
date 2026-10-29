@@ -7,9 +7,10 @@ import type { Status, VisitDetail } from "../../api/types";
 import { useAuth } from "../AdminApp";
 import { openPdf, useBlobUrl } from "../blob";
 import { useLoad } from "../useLoad";
-import {
-  Avatar, Badge, Button, Card, Drawer, Field, fmtAgo, fmtDateTime, fmtRange, KV, Modal, PageHeader, SearchInput, StatusBadge, Table, Tabs, useToast,
-} from "../ui";
+import { DateCell, EntityCell, NumberCell, StatusCell, TextCell } from "../cells";
+import { companyName, personName } from "../format";
+import { idLabel } from "../labels";
+import { Button, Card, Drawer, FacePhoto, Field, fmtDateTime, fmtRange, KV, Modal, PageHeader, SearchInput, Table, Tabs, useToast } from "../ui";
 
 type Tab = Status | "ALL";
 const TABS: { id: Tab; label: string }[] = [
@@ -44,20 +45,13 @@ export function Requests() {
           onRowClick={(r) => open(r.id)}
           empty={tab === "PENDING" ? "Tidak ada pendaftaran yang menunggu. 🎉" : "Tidak ada data"}
           columns={[
-            { key: "t", header: "Tiket", width: 130, render: (r) => <code className="a-ticket">{r.ticket_code}</code> },
-            {
-              key: "v", header: "Pengunjung", render: (r) => (
-                <div className="a-person">
-                  <Avatar name={r.visitor.name} size={36} />
-                  <div><b>{r.visitor.name}</b><span>{r.company?.name ?? "–"}</span></div>
-                </div>
-              ),
-            },
-            { key: "p", header: "Keperluan", render: (r) => r.purpose?.name ?? "–" },
-            { key: "f", header: "Lantai", render: (r) => r.floor?.name ?? "–" },
-            { key: "d", header: "Tanggal kunjungan", render: (r) => fmtRange(r.start_date, r.end_date) },
-            { key: "s", header: "Status", width: 130, render: (r) => <StatusBadge status={r.status} /> },
-            { key: "c", header: "Didaftarkan", width: 130, render: (r) => <span className="a-muted">{fmtAgo(r.created_at)}</span> },
+            { key: "t", header: "Tiket", width: 130, render: (r) => <TextCell value={r.ticket_code} mono /> },
+            { key: "v", header: "Pengunjung", render: (r) => <EntityCell name={r.visitor.name} sub={r.company?.name} subKind="company" /> },
+            { key: "p", header: "Keperluan", render: (r) => <TextCell value={r.purpose?.name} /> },
+            { key: "f", header: "Lantai", render: (r) => <TextCell value={r.floor?.name} /> },
+            { key: "d", header: "Tanggal kunjungan", align: "right", render: (r) => <DateCell value={r.start_date} to={r.end_date} /> },
+            { key: "s", header: "Status", width: 130, render: (r) => <StatusCell status={r.status} /> },
+            { key: "c", header: "Didaftarkan", width: 130, align: "right", render: (r) => <DateCell value={r.created_at} mode="relative" /> },
           ]}
         />
       </Card>
@@ -110,7 +104,7 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
   };
   const approveCheckIn = () => {
     if (!escort) return setFormErr("Pilih staf pendamping.");
-    act(() => api.approveCheckIn(r.id, Number(escort)), `${r.visitor.name} disetujui & check-in`);
+    act(() => api.approveCheckIn(r.id, Number(escort)), `${personName(r.visitor.name)} disetujui & check-in`);
   };
   const reveal = async () => {
     try {
@@ -125,7 +119,7 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
       <Drawer
         open wide onClose={onClose}
         title={<span className="a-row tight">Tiket <code className="a-ticket lg">{r.ticket_code}</code></span>}
-        sub={<span className="a-row tight"><StatusBadge status={r.status} /> <span className="a-muted">didaftarkan {fmtDateTime(r.created_at)}</span></span>}
+        sub={<span className="a-row tight"><StatusCell status={r.status} /> <span className="a-muted">didaftarkan {fmtDateTime(r.created_at)}</span></span>}
         footer={
           r.status === "PENDING" && can("visit.approve") ? (
             <>
@@ -141,25 +135,25 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
         }
       >
         <div className="a-visitor-head">
-          <Avatar name={r.visitor.name} photo={faceUrl} size={96} />
+          <FacePhoto name={personName(r.visitor.name)} photo={faceUrl} size={96} />
           <div>
-            <h3>{r.visitor.name}</h3>
-            <p>{r.company?.name ?? "–"}</p>
+            <h3>{personName(r.visitor.name)}</h3>
+            <p>{r.company ? companyName(r.company.name) : "—"}</p>
             <div className="a-row tight">
-              <Badge tone="blue">{r.visitor.id_type === "PASPOR" ? "Paspor" : r.visitor.id_type}</Badge>
+              <span>{idLabel(r.visitor.id_type)}</span>
               <code className="a-mono">{nik ?? r.visitor.id_number_masked}</code>
               {can("visitor.view_id") && !nik && (
                 <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>
               )}
             </div>
             {person && person.visit_count > 1 && <span className="a-muted small">{person.visit_count - 1} kunjungan sebelumnya</span>}
-            {person?.needs_review && <Badge tone="yellow">Data perlu ditinjau</Badge>}
+            {person?.needs_review && <StatusCell status="NEEDS_REVIEW" />}
           </div>
         </div>
 
         {r.status !== "PENDING" && r.decided_by && (
           <div className={`a-decision ${r.status === "APPROVED" ? "ok" : "no"}`}>
-            {r.status === "APPROVED" ? "Disetujui" : "Ditolak"} oleh <b>{r.decided_by.name}</b> · {r.decided_at && fmtDateTime(r.decided_at)}
+            {r.status === "APPROVED" ? "Disetujui" : "Ditolak"} oleh <b>{personName(r.decided_by.name)}</b> · {r.decided_at && fmtDateTime(r.decided_at)}
             {r.reject_reason && <p>Alasan: {r.reject_reason}</p>}
           </div>
         )}
@@ -171,7 +165,7 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
             <KV k="Tanggal">{fmtRange(r.start_date, r.end_date)}</KV>
             <KV k="Detail">{r.details}</KV>
             <KV k="No. dokumen">{r.document_number}</KV>
-            <KV k="Cara input">{r.entry_mode === "MANUAL" ? "Diketik manual (foto kartu)" : r.entry_mode === "CAMERA" ? "Foto kamera" : r.entry_mode === "SCAN" ? "Pemindai" : "–"}</KV>
+            <KV k="Cara input">{r.entry_mode === "MANUAL" ? "Diketik manual (foto kartu)" : r.entry_mode === "CAMERA" ? "Foto kamera" : r.entry_mode === "SCAN" ? "Pemindai" : null}</KV>
           </Card>
           <Card title="Kontak">
             <KV k="No. HP">{person?.phone}</KV>
@@ -199,10 +193,10 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
           >
             <table className="a-mini-table">
               <thead><tr><th>#</th><th>Jenis</th><th>Merk</th><th>Keperluan</th></tr></thead>
-              <tbody>{r.devices.map((d, i) => <tr key={i}><td>{i + 1}</td><td>{d.type}</td><td>{d.brand}</td><td>{d.purpose}</td></tr>)}</tbody>
+              <tbody>{r.devices.map((d, i) => <tr key={i}><td><NumberCell value={i + 1} /></td><td><TextCell value={d.type} /></td><td><TextCell value={d.brand} /></td><td><TextCell value={d.purpose} /></td></tr>)}</tbody>
             </table>
             <div className="a-grid2 compact">
-              <KV k="Staf pendamping">{r.escort?.name}</KV>
+              <KV k="Staf pendamping">{r.escort && personName(r.escort.name)}</KV>
               <KV k="Seksi PKL">{r.seksi_pkl?.name}</KV>
             </div>
           </Card>
@@ -216,7 +210,7 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: number; onClose:
         </Field>
       </Modal>
 
-      <Modal open={checkingIn} onClose={() => setCheckingIn(false)} title={`Setujui & check-in ${r.visitor.name}?`}
+      <Modal open={checkingIn} onClose={() => setCheckingIn(false)} title={`Setujui & check-in ${personName(r.visitor.name)}?`}
         footer={<><Button onClick={() => setCheckingIn(false)}>Batal</Button><Button kind="primary" disabled={busy} onClick={approveCheckIn}>Setujui &amp; Check-in</Button></>}>
         <Field label="Staf pendamping" error={formErr}>
           <select className="a-input" value={escort} autoFocus onChange={(e) => { setEscort(e.target.value); setFormErr(""); }}>

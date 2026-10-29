@@ -52,6 +52,7 @@ class OcrOut(BaseModel):
     fields: dict[str, str]
     confidence: dict[str, float]
     warnings: list[str]
+    template: str | None = None  # card format read (docs/ocr-card-templates.md); None when nothing was read
     document_token: str
     returning: Returning | None = None
 
@@ -66,7 +67,14 @@ def purge_expired(db: Session) -> None:
     db.flush()
 
 
-UNSURE_NUMBER = {"nik_dob_mismatch", "nik_invalid", "nik_uncertain", "mrz_check_failed", "id_number_not_found"}
+UNSURE_NUMBER = {
+    "nik_dob_mismatch",
+    "nik_invalid",
+    "nik_uncertain",
+    "nip_invalid",
+    "mrz_check_failed",
+    "id_number_not_found",
+}
 
 
 def returning_for(db: Session, kiosk: Kiosk, id_type: str, parsed: Parsed) -> Returning | None:
@@ -128,7 +136,12 @@ def kiosk_ocr(body: OcrIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = 
     token = secrets.token_urlsafe(32)
     key = f"pending/{token}.jpg"
     storage.write(key, jpeg)
-    ocr_result: dict[str, Any] = {"fields": parsed.fields, "confidence": parsed.confidence, "warnings": parsed.warnings}
+    ocr_result: dict[str, Any] = {
+        "fields": parsed.fields,
+        "confidence": parsed.confidence,
+        "warnings": parsed.warnings,
+        "template": parsed.template or None,
+    }
     db.add(
         PendingDocument(
             token=token,

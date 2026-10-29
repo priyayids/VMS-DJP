@@ -7,7 +7,10 @@ export interface Ref { id: number; name: string }
 export interface Page<T> { items: T[]; total: number }
 export interface MasterItem { id: number; name: string; description: string | null; active: boolean; sort_order: number }
 
-export interface Me { id: number; name: string; username: string; role_code: string; permissions: string[] }
+export interface Me {
+  id: number; name: string; username: string; role_code: string; permissions: string[];
+  photo: string | null; last_login_at: string | null; // photo: API path, versioned per upload
+}
 
 export interface VisitorBrief { id: number; name: string; id_type: IdType; id_number_masked: string }
 export interface VisitRow {
@@ -28,8 +31,10 @@ export interface AttendanceRow {
 
 export interface VisitorOut {
   id: number; id_type: IdType; id_number_masked: string; name: string; phone: string | null; email: string | null;
-  company: Ref | null; needs_review: boolean; visit_count: number; last_visit_at: string | null;
+  company: Ref | null; needs_review: boolean; review: Review | null; visit_count: number; last_visit_at: string | null;
 }
+/** Why a visitor is flagged: the field, what is wrong, and the format it should have. */
+export interface Review { field: "id_number" | "name"; problem: string; expected: string | null }
 export interface VisitorDetail extends VisitorOut {
   visits: { id: number; ticket_code: string; start_date: string; end_date: string; status: Status }[];
 }
@@ -49,7 +54,7 @@ export interface ReportRow {
 }
 export interface AuditOut {
   id: number; at: string; actor_name: string; action: string; entity_type: string; entity_id: number | null;
-  detail: Record<string, unknown> | null; description: string | null;
+  detail: Record<string, unknown> | null; description: string | null; entity_name: string | null;
 }
 export interface UserRow {
   id: number; username: string; name: string; role_id: number; role_code: string; active: boolean;

@@ -1,44 +1,43 @@
 import { Link, useNavigate } from "react-router";
-import { ArrowRight, CalendarCheck, ClipboardCheck, DoorOpen, TrendingUp } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { attendance, dashboard } from "../../api/admin";
-import { useAuth } from "../AdminApp";
 import { useLoad } from "../useLoad";
-import { Avatar, Card, fmtAgo, fmtDuration, fmtTime, PageHeader } from "../ui";
+import { DateCell, EntityCell, NumberCell } from "../cells";
+import { companyName, personName } from "../format";
+import { Card, fmtDuration, PageHeader } from "../ui";
 
 export function Dashboard() {
-  const { user } = useAuth();
   const navigate = useNavigate();
   const { data: s, error } = useLoad(dashboard, [], true);
   const { data: inside } = useLoad(() => attendance("inside"), [], true);
-  const greet = new Date().getHours() < 11 ? "Selamat pagi" : new Date().getHours() < 15 ? "Selamat siang" : "Selamat sore";
   const max = Math.max(1, ...(s?.last7.map((d) => d.count) ?? []));
   const todayKey = s?.last7.at(-1)?.date;
 
+  const week = s?.last7.reduce((t, d) => t + d.count, 0) ?? 0;
+  // Only a waiting approval asks for action, so only that figure is ever coloured.
   const stats = [
-    { label: "Menunggu persetujuan", value: s?.pending, icon: ClipboardCheck, tone: "yellow", to: "/admin/requests" },
-    { label: "Dijadwalkan hari ini", value: s?.expected_today, icon: CalendarCheck, tone: "blue", to: "/admin/visits" },
-    { label: "Sedang di dalam", value: s?.inside, icon: DoorOpen, tone: "green", to: "/admin/visits" },
-    { label: "Kunjungan bulan ini", value: s?.month_visits, icon: TrendingUp, tone: "navy", to: "/admin/report" },
+    { label: "Menunggu persetujuan", value: s?.pending, to: "/admin/requests", attention: !!s?.pending },
+    { label: "Dijadwalkan hari ini", value: s?.expected_today, to: "/admin/visits" },
+    { label: "Sedang di dalam gedung", value: s?.inside, to: "/admin/visits" },
+    { label: "Check-in bulan ini", value: s?.month_visits, to: "/admin/report" },
   ];
 
   return (
     <>
-      <PageHeader title={`${greet}, ${user.name.split(" ")[0]}`} sub="Ringkasan kunjungan Direktorat Jenderal Pajak." />
+      <PageHeader title="Dashboard" sub={new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
       {error && <p className="a-error block" role="alert">{error}</p>}
 
       <div className="a-stats">
-        {stats.map(({ label, value, icon: Icon, tone, to }, i) => (
-          <Link key={label} to={to} className={`a-stat ${tone}`} style={{ animationDelay: `${i * 60}ms` }}>
-            <span className="a-stat-ico"><Icon size={22} /></span>
-            <b>{value ?? "–"}</b>
+        {stats.map(({ label, value, to, attention }) => (
+          <Link key={label} to={to} className={`a-stat${attention ? " attention" : ""}`}>
             <span>{label}</span>
-            <ArrowRight size={18} className="a-stat-go" />
+            <b>{value == null ? "—" : value.toLocaleString("id-ID")}</b>
           </Link>
         ))}
       </div>
 
       <div className="a-grid-dash">
-        <Card title="Check-in 7 hari terakhir" className="a-chart-card">
+        <Card title="Check-in 7 hari terakhir" className="a-chart-card" actions={<span className="a-muted small">Total {week.toLocaleString("id-ID")}</span>}>
           <div className="a-chart" role="img" aria-label="Grafik jumlah check-in per hari">
             {s?.last7.map((d) => {
               const day = new Date(d.date + "T00:00");
@@ -47,7 +46,7 @@ export function Dashboard() {
                   title={`${day.toLocaleDateString("id-ID", { weekday: "short", day: "numeric" })}: ${d.count} check-in`}>
                   <span className="a-bar-n">{d.count || ""}</span>
                   <span className="a-bar" style={{ height: `${(d.count / max) * 100}%` }} />
-                  <span className="a-bar-l">{day.toLocaleDateString("id-ID", { day: "numeric" })}</span>
+                  <span className="a-bar-l">{day.toLocaleDateString("id-ID", { weekday: "short" })}<br />{day.getDate()}</span>
                 </div>
               );
             })}
@@ -61,9 +60,8 @@ export function Dashboard() {
               {s.pending_list.slice(0, 5).map((r) => (
                 <li key={r.id} onClick={() => navigate(`/admin/requests?id=${r.id}`)} tabIndex={0}
                   onKeyDown={(e) => e.key === "Enter" && navigate(`/admin/requests?id=${r.id}`)}>
-                  <Avatar name={r.visitor.name} size={36} />
-                  <div><b>{r.visitor.name}</b><span>{r.purpose?.name ?? "–"} · {r.floor?.name ?? "–"}</span></div>
-                  <span className="a-muted small">{fmtAgo(r.created_at)}</span>
+                  <div><EntityCell name={r.visitor.name} sub={`${r.purpose?.name ?? "—"} · ${r.floor?.name ?? "—"}`} /></div>
+                  <DateCell value={r.created_at} mode="relative" />
                 </li>
               ))}
             </ul>
@@ -76,9 +74,8 @@ export function Dashboard() {
             <ul className="a-list cols">
               {inside.map((a) => (
                 <li key={a.id}>
-                  <Avatar name={a.visitor_name} size={36} />
-                  <div><b>{a.visitor_name}</b><span>{a.company ?? "–"} · {a.escort?.name ?? "–"}</span></div>
-                  <span className="a-muted small">{fmtTime(a.checked_in_at)} · {fmtDuration(a.checked_in_at, null)}</span>
+                  <div><EntityCell name={a.visitor_name} sub={`${a.company ? companyName(a.company) : "—"} · ${a.escort ? personName(a.escort.name) : "—"}`} /></div>
+                  <span className="a-list-meta"><DateCell value={a.checked_in_at} mode="time" /><NumberCell value={fmtDuration(a.checked_in_at, null)} /></span>
                 </li>
               ))}
             </ul>

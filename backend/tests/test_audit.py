@@ -3,7 +3,8 @@ from datetime import datetime
 from app.audit.models import AuditEvent
 from app.audit.service import record
 from app.auth.deps import load_staff
-from tests.conftest import auth_header, make_user
+from app.visitors.models import Visitor
+from tests.conftest import auth_header, make_user, make_visit
 
 UTC_MIDNIGHT_WIB = "2026-10-20T17:00:00+00:00"  # = 2026-10-21 00:00 WIB
 
@@ -50,3 +51,16 @@ def test_failed_login_is_audited_without_password(client, db):
     client.post("/api/v1/auth/login", json={"username": "ghost", "password": "guess-123"})
     e = db.query(AuditEvent).filter_by(action="LOGIN_FAILED").one()
     assert e.detail == {"username": "ghost"} and "guess-123" not in str(e.detail)
+
+
+def test_audit_rows_carry_the_entity_name(client, db):
+    admin = make_user(db)
+    staff = load_staff(db, admin)
+    visit = make_visit(db)
+    record(db, action="APPROVE", entity_type="visit_request", entity_id=visit.id, staff=staff)
+    record(db, action="UPDATE", entity_type="user", entity_id=admin.id, staff=staff)
+    record(db, action="EXPORT", entity_type="report", entity_id=None, staff=staff)
+    db.flush()
+    items = client.get("/api/v1/audit", headers=auth_header(admin)).json()["items"]
+    names = {e["entity_type"]: e["entity_name"] for e in items if e["action"] != "LOGIN"}
+    assert names == {"visit_request": db.get(Visitor, visit.visitor_id).name, "user": admin.name, "report": None}

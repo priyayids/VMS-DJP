@@ -15,6 +15,7 @@ export class ApiError extends Error {
 
 export const tokens = {
   staff: () => sessionStorage.getItem(STAFF_KEY) ?? localStorage.getItem(STAFF_KEY),
+  remembered: () => localStorage.getItem(STAFF_KEY) !== null, // signed in with "Ingat saya"
   setStaff: (t: string | null, remember = false) => {
     sessionStorage.removeItem(STAFF_KEY);
     localStorage.removeItem(STAFF_KEY);

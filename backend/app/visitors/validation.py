@@ -11,6 +11,14 @@ _ID_RULES = {
     "PASPOR": r"[A-Z0-9]{6,9}",
     "LAINNYA": r"[A-Z0-9-]{3,30}",
 }
+# What each rule above means, in words an officer can act on (shown when a stored number fails its rule).
+ID_FORMAT = {
+    "KTP": "NIK 16 digit angka",
+    "SIM": "14–16 digit angka",
+    "NIP": "18 digit angka",
+    "PASPOR": "6–9 huruf atau angka",
+    "LAINNYA": "3–30 huruf, angka, atau tanda hubung",
+}
 _EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}")
 
 

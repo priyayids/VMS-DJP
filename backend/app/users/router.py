@@ -1,16 +1,18 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
-from app.auth.deps import Staff
+from app.auth.deps import Staff, current_staff
 from app.auth.security import hash_password
 from app.core import clock
 from app.core.db import get_db
 from app.core.paging import Page, Paging, paging
+from app.documents import storage
 from app.rbac.deps import require
 from app.rbac.models import Role
 from app.rbac.permissions import SYSTEM_ROLE
@@ -129,3 +131,15 @@ def reset_password(user_id: int, body: PasswordIn, staff: Staff = Depends(manage
     record(db, action="UPDATE", entity_type="user", entity_id=u.id, staff=staff, detail={"changed": ["password"]})
     db.commit()
     return Response(status_code=204)
+
+
+@router.get("/{user_id}/photo", dependencies=[Depends(current_staff)])
+def user_photo(user_id: int, db: Session = Depends(get_db)) -> FileResponse:
+    """A staff member's profile photo, for any signed-in staff (it appears next to their name)."""
+    u = db.get(AppUser, user_id)
+    if u is None or not u.photo_key or not storage.path_for(u.photo_key).is_file():
+        raise HTTPException(404, "not_found")
+    # the URL carries the photo's version, so it can be cached until it changes
+    return FileResponse(
+        storage.path_for(u.photo_key), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}
+    )

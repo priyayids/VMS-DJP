@@ -64,6 +64,7 @@ def test_ocr_returns_fields_and_token(client, db, kiosk, fake_ocr, media):
     assert body["returning"] is None and body["warnings"] == []
     pending = db.query(PendingDocument).filter_by(token=body["document_token"]).one()
     assert (pending.source, pending.id_type) == ("SCANNER", "KTP")
+    assert body["template"] == pending.ocr["template"] == "KTP-el"  # which card format was read stays with the image
     assert (media / pending.storage_key).is_file()
     assert len(list((media / "pending").iterdir())) == 1  # only the data side is kept
 

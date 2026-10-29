@@ -46,6 +46,46 @@ class VisitBrief(BaseModel):
     status: str
 
 
+class Review(BaseModel):
+    """Why a visitor is flagged: which field, what is wrong with it, and the format it should have."""
+
+    field: Literal["id_number", "name"]
+    problem: str
+    expected: str | None
+
+
+_ID_NAME = {"KTP": "KTP", "SIM": "SIM", "NIP": "NIP", "PASPOR": "paspor", "LAINNYA": "identitas lain"}
+
+
+def _id_valid(id_type: str, number: str | None) -> bool:
+    try:
+        return bool(number) and validation.clean_id_number(id_type, number) == number
+    except ValueError:
+        return False
+
+
+def review_of(v: Visitor) -> Review | None:
+    if not v.needs_review:
+        return None
+    if _id_valid(v.id_type, v.id_number):  # the number is fine, so the kiosk flagged a different name on it
+        return Review(
+            field="name",
+            problem="Nama yang diketik di kiosk berbeda dengan nama yang tersimpan untuk nomor identitas ini. "
+            "Pastikan keduanya orang yang sama, lalu simpan nama yang benar.",
+            expected=None,
+        )
+    kind, n = _ID_NAME[v.id_type], v.id_number or ""
+    if not n:
+        problem = f"Nomor {kind} kosong; data dari sistem lama tidak menyimpan nomornya."
+    elif v.id_type == "KTP" and len(n) == 18 and n.isdigit():
+        problem = "Tercatat sebagai KTP, tetapi nomornya 18 digit: kemungkinan ini NIP pegawai, bukan NIK."
+    elif n.isdigit():
+        problem = f"Nomor {kind} tercatat {len(n)} digit."
+    else:
+        problem = f"Nomor {kind} berisi karakter yang tidak sesuai format ({len(n)} karakter)."
+    return Review(field="id_number", problem=problem, expected=validation.ID_FORMAT[v.id_type])
+
+
 class VisitorOut(BaseModel):
     id: int
     id_type: str
@@ -55,6 +95,7 @@ class VisitorOut(BaseModel):
     email: str | None
     company: CompanyOut | None
     needs_review: bool
+    review: Review | None
     visit_count: int
     last_visit_at: datetime | None
 
@@ -102,6 +143,7 @@ def visitor_out(db: Session, v: Visitor, n: int | None = None, last: datetime | 
         email=v.email,
         company=CompanyOut(id=company.id, name=company.name) if company else None,
         needs_review=v.needs_review,
+        review=review_of(v),
         visit_count=n or 0,
         last_visit_at=last,
     )
@@ -200,6 +242,8 @@ def edit_visitor(
     changed = [f for f, val in new.items() if getattr(v, f) != val]
     for f, val in new.items():
         setattr(v, f, val)
+    # A staff edit settles a name question; a number that still breaks its rule stays flagged.
+    v.needs_review = not _id_valid(v.id_type, v.id_number)
     # Field names only: the audit log must not become a second copy of personal data.
     record(db, action="UPDATE", entity_type="visitor", entity_id=v.id, staff=staff, detail={"changed": changed})
     db.commit()

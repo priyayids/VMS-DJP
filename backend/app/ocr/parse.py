@@ -1,6 +1,8 @@
 """Turn OCR lines from an ID card into form fields. Pure functions: no I/O, tested on synthetic text.
 
-Every result is a suggestion: the visitor confirms each field on the kiosk, and low confidence highlights it.
+One template per public card format; which field each template reads, from where, and how it is checked is listed
+in docs/ocr-card-templates.md. Every result is a suggestion: the visitor confirms each field on the kiosk, and low
+confidence highlights it.
 """
 
 import re
@@ -19,6 +21,7 @@ class Parsed:
     fields: dict[str, str] = field(default_factory=dict)
     confidence: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    template: str = ""  # the card format that was read, kept with the OCR result (docs/ocr-card-templates.md)
 
     def set(self, name: str, value: str, conf: float) -> None:
         self.fields[name], self.confidence[name] = value, round(min(max(conf, 0.0), 1.0), 3)
@@ -148,7 +151,7 @@ def _agrees(info: tuple[date, str], p: Parsed) -> bool:
 
 
 def parse_ktp(lines: list[Line]) -> Parsed:
-    p = Parsed()
+    p = Parsed(template="KTP-el")
     _ktp_like(p, lines, ("nama",))
     labelled = _value_after(lines, ("nik",))
     nik = _digit_run(labelled[0], range(16, 17)) if labelled else None
@@ -173,14 +176,64 @@ def parse_ktp(lines: list[Line]) -> Parsed:
     return p
 
 
-def parse_sim(lines: list[Line]) -> Parsed:
-    p = Parsed()
-    for ln in lines:  # the NIK is printed under the title, before the labelled fields
-        if run := _digit_run(ln.text, range(14, 17)):
-            p.set("id_number", run, ln.conf)
-            break
-    _ktp_like(p, lines, ("nama/name", "nama", "name"))
-    if "id_number" not in p.fields:
+_SEX = re.compile(r"\b(PRIA|LAKI-LAKI|LAKI|WANITA|PEREMPUAN)\b")
+
+
+def _below(raw: list[Line], keys: tuple[str, ...]) -> tuple[str, float] | None:
+    """Value of a bilingual label ("Nama/Name") printed on the line under it. Only boxes that overlap the label
+    horizontally count, so a right-hand column on the same row (SIM C: "Sepeda Motor <= 250 cc") is never taken."""
+    label = next((b for b in raw if any(k in b.text.lower().replace(" ", "") for k in keys)), None)
+    if label is None:
+        return None
+    if ":" in label.text and (inline := label.text.split(":", 1)[1].strip()):
+        return inline, label.conf
+    h = label.box[3] - label.box[1]
+    below = [b for b in raw if label.y < b.box[1] < label.box[3] + 1.5 * h]
+    under = [b for b in below if b.box[0] < label.box[2] and b.box[2] > label.box[0]]
+    if not under:
+        return None
+    top = min(b.box[1] for b in under)
+    row = sorted((b for b in under if b.box[1] - top < h / 2), key=lambda b: b.box[0])
+    return " ".join(b.text for b in row), min(b.conf for b in row)
+
+
+def _sex(text: str) -> str | None:
+    m = _SEX.search(text.upper())
+    return ("F" if m.group(1) in ("WANITA", "PEREMPUAN") else "M") if m else None
+
+
+def parse_sim(raw: list[Line]) -> Parsed:
+    """SIM-2024: since July 2024 the SIM number is the holder's 16-digit NIK; bilingual labels with the value on the
+    line below. SIM-legacy: a 4-4-6 SIM number and numbered fields (1. name, 2. place, date of birth,
+    3. blood type - sex)."""
+    lines = merge_rows(raw)
+    nik = next(((run, ln) for ln in lines if (run := _digit_run(ln.text, range(16, 17)))), None)
+    number = nik or next(((run, ln) for ln in lines if (run := _digit_run(ln.text, range(12, 15)))), None)
+    p = Parsed(template="SIM-2024" if nik else "SIM-legacy")
+    if number:
+        p.set("id_number", number[0], number[1].conf)
+    if nik:
+        name, born, sex = _below(raw, ("nama/name", "nama")), _below(raw, ("lahir",)), _below(raw, ("kelamin", "/sex"))
+    else:
+        numbered = {
+            m.group(1): (m.group(2), ln.conf) for ln in lines if (m := re.match(r"\s*([1-3])\s*[.,]?\s+(.*)", ln.text))
+        }
+        name, born, sex = numbered.get("1"), numbered.get("2"), numbered.get("3")
+    if name and len(_name(name[0])) >= 3:
+        p.set("name", _name(name[0]), name[1])
+    # "PLACE, DD-MM-YYYY": the comma keeps the expiry date (printed alone) from being taken as the birth date
+    if (
+        born
+        and "," in born[0]
+        and (m := _DATE.search(fix_digits(born[0].split(",", 1)[1])))
+        and (d := _date(*m.groups()))
+    ):
+        p.set("birth_date", d.isoformat(), born[1])
+    if sex and (value := _sex(sex[0])):
+        p.set("sex", value, sex[1])
+    if nik:
+        _check_nik(p)  # the NIK encodes birth date and sex: cross-check it like a KTP
+    elif "id_number" not in p.fields:
         p.warnings.append("id_number_not_found")
     return p
 
@@ -203,7 +256,7 @@ def _mrz_date(yymmdd: str, future: bool) -> date | None:
 
 
 def parse_passport(lines: list[Line]) -> Parsed:
-    p = Parsed()
+    p = Parsed(template="PASPOR-TD3")
     mrz = [(re.sub(r"\s", "", ln.text).upper(), ln.conf) for ln in lines]
     # Line 2 is always full length; line 1 often loses its '<' padding to OCR, so it is found by its "P<" start.
     second = [i for i, (t, _) in enumerate(mrz) if len(t) >= 40 and t.count("<") >= 3]
@@ -238,12 +291,36 @@ def parse_passport(lines: list[Line]) -> Parsed:
     return p
 
 
+def nip_info(nip: str) -> tuple[date, str] | None:
+    """Birth date and sex encoded in an 18-digit NIP (Perka BKN 22/2007): YYYYMMDD birth, YYYYMM CPNS start,
+    1 male / 2 female, 3-digit serial. None when the structure is impossible."""
+    if not re.fullmatch(r"\d{18}", nip):
+        return None
+    born = _date(nip[6:8], nip[4:6], nip[0:4])
+    start_year, start_month, sex = int(nip[8:12]), int(nip[12:14]), nip[14]
+    if (
+        not born
+        or sex not in "12"
+        or not 1 <= start_month <= 12
+        or not born.year + 17 <= start_year <= date.today().year
+    ):
+        return None
+    return born, "M" if sex == "1" else "F"
+
+
 def parse_nip(lines: list[Line]) -> Parsed:
-    """Staff cards vary and no sample has been seen yet: an 18-digit NIP plus the name line above it, low confidence."""
-    p = Parsed()
+    """Staff cards differ per agency (no public layout, no sample yet): the 18-digit NIP is checked against its own
+    structure; the name is the text line above it, kept at low confidence."""
+    p = Parsed(template="NIP")
     for i, ln in enumerate(lines):
         if run := _digit_run(ln.text, range(18, 19)):
-            p.set("id_number", run, min(ln.conf, 0.5))
+            info = nip_info(run)
+            p.set("id_number", run, min(ln.conf, 0.9 if info else 0.4))
+            if info:
+                p.set("birth_date", info[0].isoformat(), ln.conf)
+                p.set("sex", info[1], ln.conf)
+            else:
+                p.warnings.append("nip_invalid")
             above = [x for x in lines[:i] if len(_name(x.text)) >= 3 and not re.search(r"\d", x.text)]
             if above:
                 p.set("name", _name(above[-1].text), min(above[-1].conf, 0.5))
@@ -263,6 +340,8 @@ _KEYWORDS = {
 
 
 def parse(id_type: str, lines: list[Line]) -> Parsed:
+    if id_type == "SIM":
+        return parse_sim(lines)  # reads label positions, so it gets the boxes before rows are merged
     parser = PARSERS.get(id_type)
     return parser(merge_rows(lines)) if parser else Parsed()
 

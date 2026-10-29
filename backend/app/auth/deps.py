@@ -1,5 +1,6 @@
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime
 
 import jwt
 from fastapi import Depends, Header, HTTPException
@@ -21,6 +22,8 @@ class Staff:
     username: str
     role_code: str
     permissions: frozenset[str]
+    photo_key: str | None = None
+    last_login_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,9 @@ class Kiosk:
 def load_staff(db: Session, user: AppUser) -> Staff:
     role = db.get_one(Role, user.role_id)
     perms = db.query(RolePermission.permission_code).filter_by(role_id=role.id)
-    return Staff(user.id, user.name, user.username, role.code, frozenset(p for (p,) in perms))
+    return Staff(
+        user.id, user.name, user.username, role.code, frozenset(p for (p,) in perms), user.photo_key, user.last_login_at
+    )
 
 
 _bearer = HTTPBearer(auto_error=False)

@@ -121,3 +121,30 @@ def test_edit_without_id_fields_keeps_the_number(client, db):
     assert r.status_code == 200
     db.refresh(v)
     assert (v.id_type, v.id_number, v.phone) == ("KTP", NIK, "081122223333")
+
+
+def test_review_names_the_field_and_the_expected_format(client, db):
+    nip_as_ktp = visitor_with_nik(db, nik="198501012010011001", needs_review=True)
+    empty = make_visitor(db, needs_review=True)
+    empty.id_number = None
+    renamed = visitor_with_nik(db, nik="3174012345670009", needs_review=True)  # valid number: a name question
+    db.flush()
+    h = auth_header(make_user(db, "SECURITY"))
+    get = lambda v: client.get(f"/api/v1/visitors/{v.id}", headers=h).json()["review"]  # noqa: E731
+    assert get(nip_as_ktp) == {
+        "field": "id_number",
+        "problem": "Tercatat sebagai KTP, tetapi nomornya 18 digit: kemungkinan ini NIP pegawai, bukan NIK.",
+        "expected": "NIK 16 digit angka",
+    }
+    assert get(empty)["field"] == "id_number" and "kosong" in get(empty)["problem"]
+    assert get(renamed)["field"] == "name" and get(renamed)["expected"] is None
+
+
+def test_edit_clears_review_only_when_the_number_is_valid(client, db):
+    bad = visitor_with_nik(db, nik="12345", needs_review=True)
+    h = auth_header(make_user(db, "SEKSI_PKL"))
+    contact_only = edit_body()
+    del contact_only["id_type"], contact_only["id_number"]
+    assert client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=contact_only).json()["needs_review"] is True
+    fixed = client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=edit_body()).json()
+    assert fixed["needs_review"] is False and fixed["review"] is None

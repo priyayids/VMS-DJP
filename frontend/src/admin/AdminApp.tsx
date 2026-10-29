@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import {
-  BookOpenCheck, ClipboardCheck, Database, FileSpreadsheet, LayoutDashboard, LogOut, ScrollText, ShieldCheck, Users, UserSquare2,
+  BookOpenCheck, ClipboardCheck, Database, FileSpreadsheet, LayoutDashboard, ScrollText, Users, UserSquare2,
 } from "lucide-react";
 import "./admin.css";
 import { onUnauthorized, tokens } from "../api/client";
-import { me as fetchMe, version as fetchVersion } from "../api/admin";
+import { me as fetchMe } from "../api/admin";
 import type { Me } from "../api/types";
-import { Avatar, Badge, ToastProvider } from "./ui";
+import { ToastProvider } from "./ui";
+import { AccountMenu } from "./AccountMenu";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
 import { Requests } from "./pages/Requests";
@@ -17,8 +18,6 @@ import { Report } from "./pages/Report";
 import { UsersPage } from "./pages/Users";
 import { Master } from "./pages/Master";
 import { Log } from "./pages/Log";
-
-export const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: "Super Administrator", SEKSI_PKL: "Seksi PKL", SECURITY: "Security" };
 
 // The menu follows permissions, not role names: roles are editable data; the server enforces every action anyway.
 type Can = (perm: string) => boolean;
@@ -38,7 +37,7 @@ const NAV: NavItem[] = [
 export const homeFor = (me: Me) =>
   me.permissions.includes("visit.checkin") && !me.permissions.includes("visit.approve") ? "/admin/visits" : "/admin/dashboard";
 
-const AuthCtx = createContext<{ user: Me; can: Can; logout: () => void }>(null!);
+const AuthCtx = createContext<{ user: Me; can: Can; logout: () => void; setUser: (u: Me) => void }>(null!);
 export const useAuth = () => useContext(AuthCtx);
 
 export default function AdminApp() {
@@ -72,7 +71,7 @@ export default function AdminApp() {
   return (
     <ToastProvider>
       {user ? (
-        <AuthCtx.Provider value={{ user, can, logout }}>
+        <AuthCtx.Provider value={{ user, can, logout, setUser }}>
           <Shell />
         </AuthCtx.Provider>
       ) : (
@@ -85,13 +84,8 @@ export default function AdminApp() {
 }
 
 function Shell() {
-  const { user, can, logout } = useAuth();
+  const { user, can, logout, setUser } = useAuth();
   const nav = NAV.filter((n) => n.show(can));
-  const [ver, setVer] = useState("");
-  useEffect(() => {
-    fetchVersion().then((v) => setVer(v.version)).catch(() => undefined);
-  }, []);
-  const navigate = useNavigate();
   const loc = useLocation();
 
   return (
@@ -108,17 +102,7 @@ function Shell() {
           ))}
         </nav>
         <div className="a-side-foot">
-          {ver && <div className="a-version">Versi {ver}</div>}
-          <div className="a-me">
-            <Avatar name={user.name} size={40} />
-            <div>
-              <b>{user.name}</b>
-              <Badge tone="navy"><ShieldCheck size={12} /> {ROLE_LABEL[user.role_code] ?? user.role_code}</Badge>
-            </div>
-          </div>
-          <button className="a-side-btn" onClick={() => { logout(); navigate("/admin"); }}>
-            <LogOut size={18} /> Keluar
-          </button>
+          <AccountMenu user={user} onUser={setUser} onLogout={logout} />
         </div>
       </aside>
       <main className="a-main" key={loc.pathname}>

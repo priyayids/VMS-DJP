@@ -8,7 +8,7 @@ import { companies } from "../api/kiosk";
 import { useOptions } from "../kioskData";
 import { emptyDevice, today } from "../types";
 
-const UNSURE = ["nik_dob_mismatch", "nik_invalid", "nik_uncertain", "mrz_check_failed", "id_number_not_found"];
+const UNSURE = ["nik_dob_mismatch", "nik_invalid", "nik_uncertain", "nip_invalid", "mrz_check_failed", "id_number_not_found"];
 const LOW = 0.8; // below this OCR confidence the field is highlighted for the visitor to check
 
 export function Personal() {
