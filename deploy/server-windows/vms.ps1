@@ -101,6 +101,16 @@ function Read-Password([string]$prompt) {
     }
 }
 
+# Secrets and backups hold personal data: only Administrators, SYSTEM and the named accounts may read them. The
+# current user is always included: under UAC an unelevated window (start.cmd) does not count as Administrators.
+function Lock-Path([string]$path, [string[]]$users = @()) {
+    $inherit = $(if (Test-Path $path -PathType Container) { '(OI)(CI)' } else { '' })
+    $grants = @("*S-1-5-32-544:${inherit}F", "*S-1-5-18:${inherit}F", "$env:USERDOMAIN\$($env:USERNAME):${inherit}F")
+    $grants += $users | Where-Object { $_ } | ForEach-Object { "${_}:${inherit}F" }
+    & icacls $path /inheritance:r /grant:r @grants | Out-Null
+    if ($LASTEXITCODE -ne 0) { Warn "could not restrict access to $path" }
+}
+
 function Default-IP {
     $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Loopback|docker' } |
@@ -136,8 +146,7 @@ function New-EnvFile {
         $line
     }
     Set-Content -Path .env -Value $lines -Encoding ASCII
-    # Only Administrators and SYSTEM may read the secrets.
-    & icacls .env /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' | Out-Null
+    Lock-Path .env
     Say '.env created with new secrets'
 }
 
@@ -147,7 +156,8 @@ function Get-CaRoot {
         cmd.exe /c 'docker compose cp web:/data/caddy/pki/authorities/local/root.crt vms-root.crt >nul 2>&1'
         if ($LASTEXITCODE -eq 0) {
             $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($out)
-            return [pscustomobject]@{ Path = $out; Sha256 = $cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256) }
+            $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)
+            return [pscustomobject]@{ Path = $out; Sha256 = [BitConverter]::ToString($hash).Replace('-', '') }
         }
         Start-Sleep -Seconds 2
     }
@@ -170,10 +180,6 @@ function New-KioskToken([string]$name) {
 }
 
 function Register-Tasks {
-    Write-Host ''
-    Write-Host 'Scheduled tasks run as the Windows account that runs Docker, also when nobody is logged on.'
-    $cred = Get-Credential -UserName "$env:USERDOMAIN\$env:USERNAME" -Message 'Windows account for the DJP VMS tasks (the one that runs Docker)'
-    if (-not $cred) { Warn 'No account given: scheduled tasks were NOT registered. Run install again to add them.'; return }
     $script = Join-Path $PSScriptRoot 'vms.ps1'
     $taskLog = Join-Path $LogDir 'task.log'
     function Action([string]$a) {
@@ -182,18 +188,41 @@ function Register-Tasks {
     }
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit (New-TimeSpan -Hours 3) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 10)
-    $boot = New-ScheduledTaskTrigger -AtStartup
-    $boot.Delay = 'PT1M'
     # Task Scheduler cmdlets have no monthly trigger: run daily, and `backup -IfDue` acts once per month. This also
     # catches up when the server was off on the 1st.
     $daily = New-ScheduledTaskTrigger -Daily -At '02:00'
-    $user = $cred.UserName
-    $pw = $cred.GetNetworkCredential().Password
-    Register-ScheduledTask -TaskName $TaskStart -Action (Action 'start') -Trigger $boot -Settings $settings `
-        -User $user -Password $pw -RunLevel Highest -Description 'Starts the DJP VMS Docker stack after boot.' -Force | Out-Null
-    Register-ScheduledTask -TaskName $TaskBackup -Action (Action 'backup -IfDue') -Trigger $daily -Settings $settings `
-        -User $user -Password $pw -RunLevel Highest -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
-    Say "Scheduled tasks registered: '$TaskStart', '$TaskBackup' (daily 02:00, once per month)"
+    $me = "$env:USERDOMAIN\$env:USERNAME"
+    Write-Host ''
+    if (Test-Path (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')) {
+        # Docker Desktop only runs inside a logged-on session, so the tasks run in that session (at logon), not at boot.
+        Write-Host "Docker Desktop runs only while $me is logged on: enable Windows auto-logon for this account." -ForegroundColor Yellow
+        $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Highest
+        $start = New-ScheduledTaskTrigger -AtLogOn -User $me
+        $start.Delay = 'PT1M'
+        Register-ScheduledTask -TaskName $TaskStart -Action (Action 'start') -Trigger $start -Settings $settings `
+            -Principal $principal -Description 'Starts the DJP VMS Docker stack after logon (Docker Desktop).' -Force | Out-Null
+        Register-ScheduledTask -TaskName $TaskBackup -Action (Action 'backup -IfDue') -Trigger $daily -Settings $settings `
+            -Principal $principal -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
+        $user = $me
+    } else {
+        # Docker Engine as a Windows service: the tasks run at boot, also when nobody is logged on.
+        $cred = Get-Credential -UserName $me -Message 'Windows account for the DJP VMS tasks (must be allowed to use Docker)'
+        if (-not $cred) { Warn 'No account given: scheduled tasks were NOT registered. Run install again to add them.'; return }
+        $user = $cred.UserName
+        $pw = $cred.GetNetworkCredential().Password
+        $boot = New-ScheduledTaskTrigger -AtStartup
+        $boot.Delay = 'PT1M'
+        Register-ScheduledTask -TaskName $TaskStart -Action (Action 'start') -Trigger $boot -Settings $settings `
+            -User $user -Password $pw -RunLevel Highest -Description 'Starts the DJP VMS Docker stack after boot.' -Force | Out-Null
+        Register-ScheduledTask -TaskName $TaskBackup -Action (Action 'backup -IfDue') -Trigger $daily -Settings $settings `
+            -User $user -Password $pw -RunLevel Highest -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
+    }
+    # The task account reads .env and writes backups.
+    Lock-Path .env @($user)
+    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    New-Item -ItemType Directory -Force $root | Out-Null
+    Lock-Path $root @($user)
+    Say "Scheduled tasks registered for ${user}: '$TaskStart', '$TaskBackup' (daily 02:00, once per month)"
 }
 
 function Install {
@@ -203,7 +232,16 @@ function Install {
     $osType = (& docker info --format '{{.OSType}}').Trim()
     if ($osType -ne 'linux') { Fail "Docker runs $osType containers. Switch Docker to Linux containers (WSL2) first." }
 
-    if (Test-Path .env) { Say '.env exists, keeping it' } else { New-EnvFile }
+    if (Test-Path .env) {
+        Say '.env exists, keeping it'
+    } elseif (Test-Path ..\.env) {
+        Copy-Item ..\.env .env; Lock-Path .env; Say 'Copied .env from the old deploy\ folder'
+    } else {
+        # New secrets would not match an existing database: its passwords are set on first start only.
+        cmd.exe /c 'docker volume inspect djp-vms_pgdata >nul 2>&1'
+        if ($LASTEXITCODE -eq 0) { Fail 'A database volume (djp-vms_pgdata) exists but .env is missing. Put the old .env back (its passwords match the database), then run install again.' }
+        New-EnvFile
+    }
 
     Say 'Building images (first time takes several minutes)'
     Dc build
@@ -278,18 +316,21 @@ function Backup([string]$kind = 'manual') {
         if (Get-ChildItem $root -Directory -Filter "$month-*_monthly" -ErrorAction SilentlyContinue) { Log "monthly backup for $month exists"; return }
     }
     Wait-Docker
+    Dc up -d --wait db   # the only service a backup needs running; api and web may stay stopped
+    if (-not (Test-Path $root)) { New-Item -ItemType Directory -Force $root | Out-Null; Lock-Path $root }
     $dir = Join-Path $root ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $kind)
     New-Item -ItemType Directory -Force $dir | Out-Null
     Say "Backing up to $dir"
     try {
         Cmd "docker compose exec -T db pg_dump -U vms -Fc vms > `"$dir\db.dump`""
         Cmd "docker compose exec -T db pg_restore --list < `"$dir\db.dump`" > nul"   # proves the dump is readable
-        Cmd "docker compose exec -T api tar czf - -C /data/media . > `"$dir\media.tgz`""
-        Cmd "docker compose exec -T web tar czf - -C /data/caddy pki > `"$dir\caddy-ca.tgz`""
+        Cmd "docker compose run --rm --no-deps -T api tar czf - -C /data/media . > `"$dir\media.tgz`""
+        Cmd "docker compose run --rm --no-deps -T web tar czf - -C /data/caddy pki > `"$dir\caddy-ca.tgz`""
         Get-ChildItem $dir -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ASCII (Join-Path $dir 'SHA256SUMS')
     } catch {
-        Rename-Item $dir "$dir-FAILED" -ErrorAction SilentlyContinue
+        # A partial backup is useless and may hold personal data: remove it; the next nightly run retries.
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
         Fail "Backup failed: $_"
     }
     $size = '{0:N1} MB' -f ((Get-ChildItem $dir -File | Measure-Object Length -Sum).Sum / 1MB)
@@ -320,14 +361,20 @@ function Restore([string]$dir) {
     Write-Host "This REPLACES the current database and media files with $dir." -ForegroundColor Yellow
     if ((Read-Host 'Type RESTORE to continue') -cne 'RESTORE') { Fail 'Cancelled' }
     Wait-Docker
-    Backup 'pre-restore'
+    Backup 'pre-restore'   # also starts db
     Dc stop web api
-    Say 'Restoring database'
-    Cmd "docker compose exec -T db pg_restore -U vms -d vms --clean --if-exists --single-transaction < `"$dir\db.dump`""
-    Say 'Restoring media files'
-    Cmd "docker compose run --rm --no-deps -T api sh -c `"find /data/media -mindepth 1 -delete && tar xzf - -C /data/media`" < `"$dir\media.tgz`""
-    # migrate runs again, so a backup from an older version is brought to the current schema.
-    Dc up -d --wait
+    try {
+        Say 'Restoring database'
+        Cmd "docker compose exec -T db pg_restore -U vms -d vms --clean --if-exists --single-transaction < `"$dir\db.dump`""
+        Say 'Restoring media files'
+        Cmd "docker compose run --rm --no-deps -T api sh -c `"find /data/media -mindepth 1 -delete && tar xzf - -C /data/media`" < `"$dir\media.tgz`""
+    } catch {
+        Warn "Restore failed: $_. The database step is all-or-nothing; the pre-restore backup holds the previous state."
+        throw
+    } finally {
+        # migrate runs again, so a backup from an older version is brought to the current schema.
+        Dc up -d --wait
+    }
     Say 'Restore done. The local CA was not touched (caddy-ca.tgz holds it if the server itself is rebuilt).'
 }
 
@@ -349,6 +396,7 @@ try {
         'logs' { if ($Arg) { & docker compose logs -f --tail 200 $Arg } else { & docker compose logs -f --tail 200 } }
         'backup' { Backup }
         'restore' { Restore $Arg }
+        'uninstall' { Uninstall }
         'add-kiosk' { if (-not $Arg) { $Arg = Read-Host 'Kiosk name' }; Wait-Docker; New-KioskToken $Arg }
         default { Get-Help $PSCommandPath -Detailed }
     }

@@ -106,15 +106,20 @@ class VisitorDetail(VisitorOut):
 
 class VisitorEdit(BaseModel):
     name: str
-    phone: str
-    email: str
-    company_name: str = Field(min_length=1, max_length=255)
+    # Blank = none: records imported from the old system often have no contact data or company, and staff must still
+    # be able to fix their name or ID number. The kiosk keeps requiring them for new registrations.
+    phone: str | None = None
+    email: str | None = None
+    company_name: str | None = Field(default=None, max_length=255)
     id_type: IdType | None = None  # omitted: keep the current ID (editing contact data needs no NIK access)
     id_number: str | None = None
 
+    _blank = field_validator("phone", "email", "company_name", mode="before")(
+        lambda cls, v: v.strip() or None if isinstance(v, str) else v
+    )
     _name = field_validator("name")(lambda cls, v: validation.clean_name(v))
-    _phone = field_validator("phone")(lambda cls, v: validation.clean_phone(v))
-    _email = field_validator("email")(lambda cls, v: validation.clean_email(v))
+    _phone = field_validator("phone")(lambda cls, v: v and validation.clean_phone(v))
+    _email = field_validator("email")(lambda cls, v: v and validation.clean_email(v))
 
     @model_validator(mode="after")
     def id_number_matches_type(self) -> "VisitorEdit":
@@ -237,7 +242,7 @@ def edit_visitor(
         "email": body.email,
         "id_type": id_type,
         "id_number": id_number,
-        "company_id": resolve_company(db, body.company_name).id,
+        "company_id": resolve_company(db, body.company_name).id if body.company_name else None,
     }
     changed = [f for f, val in new.items() if getattr(v, f) != val]
     for f, val in new.items():

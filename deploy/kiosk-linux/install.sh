@@ -2,7 +2,7 @@
 # DJP VMS kiosk installer for Debian/Ubuntu. Safe to run again (update, or change server/token).
 #
 #   sudo ./install.sh                                    # asks for everything, finds the server on the LAN
-#   sudo ./install.sh --server https://10.10.1.20 --token kiosk_xxx --user kiosk
+#   sudo ./install.sh --server https://10.10.1.20 --token kiosk_xxx --user kiosk --ca-sha256 <from the server installer>
 #
 # Installs: the scanner agent as a systemd service (starts at boot), the server's CA root, Chrome policies,
 # the kiosk launcher (/opt/vms/kiosk/open-kiosk.sh) with a desktop icon and autostart at login.
@@ -20,7 +20,7 @@ die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run with sudo: sudo $0 $*"
 
-SERVER="" TOKEN="" KIOSK_USER=""
+SERVER="" TOKEN="" KIOSK_USER="" CA_SHA256=""
 # Re-runs keep the previous answers.
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && { . "$CONF"; SERVER=${VMS_SERVER:-}; TOKEN=${VMS_KIOSK_TOKEN:-}; KIOSK_USER=${VMS_KIOSK_USER:-}; }
@@ -29,7 +29,8 @@ while [ $# -gt 0 ]; do
     --server) SERVER=$2; shift 2 ;;
     --token) TOKEN=$2; shift 2 ;;
     --user) KIOSK_USER=$2; shift 2 ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    --ca-sha256) CA_SHA256=$2; shift 2 ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -81,11 +82,19 @@ curl -sk --max-time 5 "$SERVER/api/version" | grep -q schema_revision || die "no
 say "Trusting the server's certificate authority"
 CA=/usr/local/share/ca-certificates/djp-vms-root.crt
 TMP_CA=$(mktemp)
+# Fetched unverified (it is what makes verification possible), so the operator compares the fingerprint with the one
+# the server installer printed; --ca-sha256 makes that check automatic.
 if curl -sfk --max-time 5 "$SERVER/vms-root.crt" -o "$TMP_CA" && grep -q 'BEGIN CERTIFICATE' "$TMP_CA"; then
+  FP=$(openssl x509 -in "$TMP_CA" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)
+  echo "  CA SHA-256: $FP"
+  if [ -n "$CA_SHA256" ]; then
+    [ "${FP^^}" = "$(echo "${CA_SHA256^^}" | tr -d ': ')" ] || die "CA fingerprint does not match --ca-sha256: not trusting $SERVER"
+  else
+    read -rp "  Same as 'CA SHA-256' printed by the server installer? [y/N] " a
+    [[ "$a" =~ ^[Yy] ]] || die "fingerprint not confirmed: not trusting $SERVER"
+  fi
   install -m 644 "$TMP_CA" "$CA"
   update-ca-certificates >/dev/null 2>&1
-  echo "  SHA-256: $(openssl x509 -in "$CA" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)"
-  echo "  (compare with 'CA SHA-256' printed by the server installer)"
   # Chrome on Linux reads the user's NSS database, not the system store. Snap Chromium has its own copy.
   for db in "$KIOSK_HOME/.pki/nssdb" "$KIOSK_HOME/snap/chromium/current/.pki/nssdb"; do
     case "$db" in *snap*) [ -d "$KIOSK_HOME/snap/chromium" ] || continue ;; esac
@@ -94,21 +103,22 @@ if curl -sfk --max-time 5 "$SERVER/vms-root.crt" -o "$TMP_CA" && grep -q 'BEGIN 
     as_user certutil -A -d "sql:$db" -t "C,," -n "DJP VMS root" -i "$CA"
   done
 else
-  warn "the server does not publish /vms-root.crt (real certificate?): skipping"
+  warn "the server does not publish /vms-root.crt (real certificate?): using the system trust store"
 fi
 rm -f "$TMP_CA"
+# From here on every call to the server is verified: the token never goes over an unverified connection.
 curl -sf --max-time 5 "$SERVER/api/version" >/dev/null \
-  || warn "the certificate does not match $SERVER: add this name/IP to VMS_SITE_ADDRESS on the server and restart it"
+  || die "the certificate does not cover $SERVER: add this name/IP to VMS_SITE_ADDRESS on the server (IP: VMS_DEFAULT_SNI), restart it, run this again"
 
 # --- Token ------------------------------------------------------------------------------------------------
 while :; do
   [ -n "$TOKEN" ] || read -rp "Kiosk token (from the server: .\\vms.ps1 add-kiosk \"<name>\"): " TOKEN
-  code=$(curl -sk -o /dev/null -w '%{http_code}' -H "X-Kiosk-Token: $TOKEN" "$SERVER/api/v1/kiosk/options")
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Kiosk-Token: $TOKEN" "$SERVER/api/v1/kiosk/options")
   [ "$code" = 200 ] && break
   warn "the server rejects this token (HTTP $code)"; TOKEN=""
 done
 
-install -m 640 -o root -g "$KIOSK_USER" /dev/null "$CONF"
+install -m 640 -o root -g "$(id -gn "$KIOSK_USER")" /dev/null "$CONF"
 cat > "$CONF" <<EOF
 # DJP VMS kiosk settings (written by deploy/kiosk-linux/install.sh). Re-run the installer to change them.
 VMS_SERVER=$SERVER

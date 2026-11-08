@@ -28,9 +28,11 @@ It asks for:
 | Kiosk token | The `kiosk_...` token from the server |
 
 Without questions (for example over SSH):
-`sudo ./install.sh --server https://10.10.1.20 --token kiosk_xxx --user kiosk`.
+`sudo ./install.sh --server https://10.10.1.20 --token kiosk_xxx --user kiosk --ca-sha256 <CA SHA-256>`.
 
-At the end it prints the **CA SHA-256**. It must match the one the server installer printed.
+It prints the server's **CA SHA-256** and asks you to confirm it matches the value the server installer printed.
+Answer `n` if it differs: something else on the network answered. Pass `--ca-sha256 <value>` to check it
+automatically. After that, every call to the server is verified, including the token check.
 
 Then **reboot**. The kiosk opens full screen after login.
 
@@ -61,6 +63,7 @@ and run `install.sh` again.
 | Symptom | Check |
 |---|---|
 | "No VMS server answers" | Server running? `curl -k https://<server>/api/version` from the kiosk |
+| "certificate does not cover" | Add the kiosk's server name/IP to `VMS_SITE_ADDRESS` (an IP also as `VMS_DEFAULT_SNI`) |
 | Certificate warning in the kiosk | The kiosk's address for the server must be in `VMS_SITE_ADDRESS` on the server |
 | Scanner "turn it on" | Hold the scanner button 3 s until green; `curl 127.0.0.1:8765/status` |
 | Status `busy` without a scan | USB permission: unplug and replug the scanner once after install |

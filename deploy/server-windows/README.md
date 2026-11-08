@@ -6,8 +6,9 @@ upgrade) → `api` (FastAPI + OCR) → `web` (Caddy: HTTPS, the kiosk/admin UI, 
 ## 1. Requirements
 - Windows Server 2019 or newer, 4 vCPU, 8 GB RAM, 50 GB disk (plus room for backups).
 - **Docker with Linux containers**: Docker Desktop with the WSL2 backend (or Docker Engine in WSL2/a Linux VM).
-  - Docker must start by itself after a reboot. With Docker Desktop: *Settings → General → Start Docker Desktop
-    when you sign in*, plus Windows auto-logon for the service account; the boot task waits up to 5 minutes for it.
+  - Docker must start by itself after a reboot. Docker Desktop runs only inside a logged-on session: enable
+    *Settings → General → Start Docker Desktop when you sign in* **and Windows auto-logon** for the account that
+    installs VMS (a dedicated local account; lock the console with a screen-lock policy).
   - The Windows account that runs Docker must be in the `docker-users` group.
 - A fixed IP address (or DNS name) for the server. Kiosks and the HTTPS certificate use it.
 - The repository on the server, for example `C:\DJP-VMS` (`git clone`, or copy the folder).
@@ -22,17 +23,22 @@ upgrade) → `api` (FastAPI + OCR) → `web` (Caddy: HTTPS, the kiosk/admin UI, 
 | Backup folder | Default `C:\VMS-Backups`; best on a second disk |
 | Admin username / password | The first super admin (min. 10 characters) |
 | Kiosk name | Creates a kiosk token now; Enter skips (add later with `add-kiosk`) |
-| Windows account | The account that runs Docker; the scheduled tasks run as it |
+| Windows account | Only with Docker Engine as a service (no Docker Desktop): the account the tasks run as |
 
 3. Write down the **kiosk token** and the **CA SHA-256** it prints at the end.
 
 What the installer does:
-- creates `.env` with three random secrets (readable by Administrators only);
+- creates `.env` with three random secrets, readable only by Administrators and the installing/task account. The
+  backup folder gets the same restriction;
 - builds the images, starts the stack and runs the database migrations;
 - creates the roles and the admin user;
 - registers two scheduled tasks:
-  - **DJP VMS - Start at boot**: starts the stack one minute after boot;
+  - **DJP VMS - Start at boot**: starts the stack. With Docker Desktop it runs one minute after the auto-logon,
+    otherwise one minute after boot;
   - **DJP VMS - Monthly backup**: runs daily at 02:00 and makes one backup per month.
+
+If `.env` is lost while the database volume still exists, install stops instead of creating new secrets (they would
+not match the database). Put the old `.env` back, from a backup copy, then run install again.
 
 Running `install.cmd` again is safe. It keeps `.env` and existing users, rebuilds and restarts the stack, and
 re-registers the tasks.
@@ -55,7 +61,9 @@ Double-click **`start.cmd`** or **`stop.cmd`**. Everything else runs from PowerS
 Script logs: `logs\vms.log` (every action) and `logs\task.log` (scheduled task output).
 
 ## 4. Backups
-- **When:** monthly, by the scheduled task. If the server was off on the 1st, the backup runs the next night.
+- **When:** monthly, by the scheduled task. If the server was off on the 1st, the backup runs the next night. A
+  backup also works while the stack is stopped (it starts only the database). A failed backup is deleted and retried
+  the next night; see `logs\vms.log`.
 - **Where:** `BACKUP_DIR` in `.env` (default `C:\VMS-Backups`), one folder per backup:
   `2026-11-01_0200_monthly\`, `..._manual\`, `..._pre-restore\`.
 - **Contents:**
@@ -67,7 +75,7 @@ Script logs: `logs\vms.log` (every action) and `logs\task.log` (scheduled task o
   deleted automatically.
 - **Restore:** `.\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly`. You must type `RESTORE` to confirm. It
   first makes a `pre-restore` backup, then replaces the database and media. An older backup is migrated to the
-  current version.
+  current version. The stack is started again even if the restore fails.
 - **Keep a copy off this server** (NAS, tape, another site). A backup on the same disk does not survive a disk
   failure.
 - Backups hold personal data (UU PDP). Put `BACKUP_DIR` and the Docker data on an encrypted disk (BitLocker) and
@@ -114,7 +122,7 @@ docker compose --profile legacy down legacy-mysql      # the RAM copy is gone wi
 | Symptom | Check |
 |---|---|
 | `Docker is not running` | Start Docker Desktop and check it uses Linux containers (`docker info` → `OSType: linux`) |
-| Stack not up after reboot | `logs\task.log`; Docker Desktop must start at boot (auto-logon) |
+| Stack not up after reboot | `logs\task.log`; with Docker Desktop, auto-logon must be enabled |
 | Browser certificate warning | The PC does not trust the CA (§5), or the address is missing from `VMS_SITE_ADDRESS` |
 | Kiosk "not enrolled" | Token revoked or mistyped: `add-kiosk`, then re-run the kiosk installer |
 | Monthly backup missing | `.\vms.ps1 status` (task result), `logs\vms.log` |

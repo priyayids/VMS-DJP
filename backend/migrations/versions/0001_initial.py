@@ -381,7 +381,7 @@ def upgrade() -> None:
         unique=False,
     )
 
-    # Runtime role vms_app (created by deploy/dev/db-init and deploy/server-windows/db-init) gets data access only; the audit log is append-only for it.
+    # Runtime role vms_app (created by deploy/*/db-init) gets data access only; the audit log is append-only for it.
     op.execute("GRANT USAGE ON SCHEMA public TO vms_app")
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vms_app")
     op.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO vms_app")

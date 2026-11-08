@@ -148,3 +148,27 @@ def test_edit_clears_review_only_when_the_number_is_valid(client, db):
     assert client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=contact_only).json()["needs_review"] is True
     fixed = client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=edit_body()).json()
     assert fixed["needs_review"] is False and fixed["review"] is None
+
+
+def test_edit_allows_blank_contact_and_company(client, db):
+    """Records imported from the old system often lack phone, email and company; staff must still fix them."""
+    v = visitor_with_nik(db, nik="198507122010011003")
+    v.needs_review = True
+    db.flush()
+    r = client.put(
+        f"/api/v1/visitors/{v.id}",
+        headers=auth_header(make_user(db, "SEKSI_PKL")),
+        json=edit_body(phone="", email=" ", company_name="", id_number="3175046512850007"),
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["phone"] is None and out["email"] is None and out["company"] is None
+    assert out["needs_review"] is False
+
+
+def test_edit_still_rejects_a_bad_phone(client, db):
+    v = visitor_with_nik(db)
+    r = client.put(
+        f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SEKSI_PKL")), json=edit_body(phone="12ab")
+    )
+    assert r.status_code == 422

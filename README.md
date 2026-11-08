@@ -44,3 +44,5 @@ cd ../frontend && npm install && npm run dev                       # http://loca
 - End-to-end (synthetic data, its own database `vms_e2e`):
   `cd backend && uv run --with playwright python ../scripts/e2e_smoke.py`. Needs `npm run build` first and, once,
   `uv run --with playwright playwright install chromium`.
+- Every admin flow end to end (all pages, three roles, database `vms_e2e_admin`):
+  `cd backend && uv run --with playwright python ../scripts/e2e_admin.py`. Same requirements as the smoke test.
