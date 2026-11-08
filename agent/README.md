@@ -25,31 +25,8 @@ in that project's `docs/LINUX.md` §6 and copy the new `ops/` here. Each scan ru
 The temp dir, including the raw scan, is deleted after every scan, whatever the outcome.
 
 ## Install (Linux kiosk)
-```bash
-cd agent && uv sync
-sudo cp driver_linux/99-plustek-d600plus.rules /etc/udev/rules.d/ && sudo udevadm control --reload
-sudo groupadd -f scanner && sudo usermod -aG scanner kiosk     # the kiosk's login user; re-login after
-```
-`/etc/systemd/system/vms-agent.service`:
-```ini
-[Unit]
-Description=VMS scanner agent
-After=network.target
-
-[Service]
-User=kiosk
-WorkingDirectory=/opt/vms/agent
-Environment=VMS_AGENT_ALLOWED_ORIGINS=https://vms.djp.local
-ExecStart=/opt/vms/agent/.venv/bin/vms-agent
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-`sudo systemctl enable --now vms-agent`.
-
-Chrome on the kiosk must allow the kiosk site to call `127.0.0.1` (local network access). The agent answers the
-preflight; set the Chrome policy so the kiosk never shows a permission prompt.
+Use `deploy/kiosk-linux/install.sh`: it installs this agent as the `vms-agent` systemd service, with the udev rule,
+the allowed origin and the kiosk browser. See `deploy/kiosk-linux/README.md`.
 
 ## Test
 `uv run pytest`: the tests use `tests/fake_scan.py` and need no scanner.

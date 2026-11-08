@@ -85,7 +85,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))  # vms-ui/agent: ops/ sits next to this script
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))  # vms-DJP/agent: ops/ sits next to this script
     code = main(sys.argv)
     if code:
         print(f"ERROR {code}: {ERRORS[code]}", file=sys.stderr)

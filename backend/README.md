@@ -4,7 +4,7 @@ FastAPI + PostgreSQL 16. Design: `../docs/superpowers/specs/2026-10-28-backend-s
 
 ## Setup (dev)
 ```bash
-docker compose -f ../deploy/compose.dev.yml up -d --wait   # Postgres on 127.0.0.1:55432 (creates role vms_app)
+docker compose -f ../deploy/dev/compose.yml up -d --wait   # Postgres on 127.0.0.1:55432 (creates role vms_app)
 cd backend && uv sync
 export VMS_JWT_SECRET=$(openssl rand -hex 32)               # required, at least 32 chars
 uv run alembic upgrade head                                # schema (runs as owner role `vms`)

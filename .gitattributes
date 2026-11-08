@@ -1,0 +1,7 @@
+# Scripts run inside Linux containers or on Linux kiosks: LF even on a Windows checkout.
+*.sh text eol=lf
+Caddyfile text eol=lf
+*.Dockerfile text eol=lf
+# Windows scripts.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf

@@ -1,4 +1,4 @@
-# DJP VMS API (FastAPI). Build from the repo root: docker build -f deploy/api.Dockerfile .
+# DJP VMS API (FastAPI). Build from the repo root: docker build -f deploy/server-windows/api.Dockerfile .
 FROM python:3.12-slim
 
 # OpenCV (pulled in by RapidOCR) needs these shared libraries even when headless.
