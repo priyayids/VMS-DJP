@@ -12,6 +12,9 @@ import { Visit } from "./screens/Visit";
 import { Devices } from "./screens/Devices";
 import { Review } from "./screens/Review";
 import { Ticket } from "./screens/Ticket";
+import { kioskEnrolled, kioskOptions } from "./api/kiosk";
+import type { KioskOptions } from "./api/types";
+import { OptionsContext } from "./kioskData";
 
 const W = 1080;
 const H = 1920;
@@ -57,6 +60,29 @@ export default function App() {
   const [returningName, setReturningName] = useState<string | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);
   const [idleLeft, setIdleLeft] = useState<number | null>(null);
+  const [options, setOptions] = useState<KioskOptions | null>(null);
+  const [offline, setOffline] = useState(false);
+  const atSaver = screen === "saver";
+
+  // Masters are (re)loaded whenever the kiosk is back on the screensaver, so admin changes show up for the next visitor.
+  useEffect(() => {
+    if (!atSaver || !kioskEnrolled()) return;
+    let alive = true;
+    let retry: ReturnType<typeof setTimeout>;
+    const load = () =>
+      kioskOptions()
+        .then((o) => alive && (setOptions(o), setOffline(false)))
+        .catch(() => {
+          if (!alive) return;
+          setOffline(true);
+          retry = setTimeout(load, 5000);
+        });
+    load();
+    return () => {
+      alive = false;
+      clearTimeout(retry);
+    };
+  }, [atSaver]);
 
   const update = useCallback((patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch })), []);
 
@@ -129,13 +155,27 @@ export default function App() {
 
   const Current = SCREENS[screen];
   const t = (k: string, v?: Record<string, number>) => translate(lang, k, v);
+  const blocked = !kioskEnrolled() ? "notEnrolled" : !options ? (offline ? "offline" : "loading") : null;
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
       <FlowContext.Provider value={flow}>
         <div className="viewport">
           <div className="stage" style={{ width: W, height: H, transform: `translate(-50%, -50%) scale(${scale})` }}>
-            <Current key={screen} />
+            {blocked ? (
+              <div className="kiosk-blocked">
+                {blocked !== "loading" && (
+                  <>
+                    <h1>{t(`kiosk.${blocked}`)}</h1>
+                    <p>{t(`kiosk.${blocked}Sub`)}</p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <OptionsContext.Provider value={options}>
+                <Current key={screen} />
+              </OptionsContext.Provider>
+            )}
             {idleLeft !== null && (
               <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="idle-title">
                 <div className="modal">
@@ -149,7 +189,6 @@ export default function App() {
                 </div>
               </div>
             )}
-            <div className="proto-badge">{t("proto.badge")}</div>
           </div>
         </div>
       </FlowContext.Provider>

@@ -1,35 +1,36 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { Eye, EyeOff, LogIn } from "lucide-react";
-import { useDb, type User } from "../../prototype/store";
 import { Button, Field } from "../ui";
-import { homeFor, ROLE_LABEL } from "../AdminApp";
+import { homeFor } from "../AdminApp";
+import { login } from "../../api/admin";
+import { tokens } from "../../api/client";
+import { errorMessage } from "../../api/errors";
+import type { Me } from "../../api/types";
 
-// PROTOTYPE: every demo account uses this password; real auth is server-side (bcrypt + session) in the backend phase.
-const DEMO_PASSWORD = "demo123";
-
-export function Login({ onLogin }: { onLogin: (u: User) => void }) {
-  const db = useDb();
+export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const enter = (u: User) => {
-    onLogin(u);
-    navigate(homeFor(u.role), { replace: true });
-  };
-
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const u = db.users.find((x) => x.username === username.trim());
-    // One generic message: don't reveal whether the username exists.
-    if (!u || !u.active || password !== DEMO_PASSWORD) return setError("Username atau kata sandi salah.");
-    enter(u);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await login(username.trim(), password, remember);
+      tokens.setStaff(r.access_token, remember);
+      onLogin(r.user);
+      navigate(homeFor(r.user), { replace: true });
+    } catch (err) {
+      setError(errorMessage(err)); // one message for unknown user and wrong password (server does the same)
+      setBusy(false);
+    }
   };
-
-  const demo = db.users.filter((u, i, all) => u.active && all.findIndex((x) => x.role === u.role) === i);
 
   return (
     <div className="a-login">
@@ -40,8 +41,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         </svg>
         <div>
           <p>Direktorat Jenderal Pajak</p>
-          <h2>Buku Tamu Digital</h2>
-          <span>Persetujuan kunjungan, check-in petugas keamanan, dan laporan dalam satu tempat.</span>
+          <h2>Visitor Management System</h2>
         </div>
       </div>
       <div className="a-login-panel">
@@ -50,30 +50,24 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <h1>Masuk</h1>
           <p className="a-muted">Gunakan akun petugas Anda.</p>
           <Field label="Username">
-            <input className="a-input" value={username} autoFocus autoComplete="username" onChange={(e) => { setUsername(e.target.value); setError(""); }} />
+            <input className="a-input" name="username" value={username} autoFocus autoComplete="username"
+              onChange={(e) => { setUsername(e.target.value); setError(""); }} />
           </Field>
           <Field label="Kata sandi">
             <div className="a-input-wrap">
-              <input className="a-input" type={show ? "text" : "password"} value={password} autoComplete="current-password" onChange={(e) => { setPassword(e.target.value); setError(""); }} />
+              <input className="a-input" name="password" type={show ? "text" : "password"} value={password} autoComplete="current-password"
+                onChange={(e) => { setPassword(e.target.value); setError(""); }} />
               <button type="button" className="a-icon-btn" aria-label={show ? "Sembunyikan" : "Tampilkan"} onClick={() => setShow(!show)}>
                 {show ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
           </Field>
+          <label className="a-remember">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Ingat saya
+          </label>
           {error && <p className="a-error block" role="alert">{error}</p>}
-          <Button kind="primary" type="submit" icon={<LogIn size={18} />}>Masuk</Button>
-
-          <div className="a-demo">
-            <p>Prototipe: masuk cepat sebagai</p>
-            <div className="a-row wrap">
-              {demo.map((u) => (
-                <button type="button" key={u.id} className="a-chip" onClick={() => enter(u)}>
-                  {ROLE_LABEL[u.role]}
-                </button>
-              ))}
-            </div>
-            <span className="a-hint">atau username mis. <code>admin</code>, kata sandi <code>{DEMO_PASSWORD}</code></span>
-          </div>
+          <Button kind="primary" type="submit" disabled={busy} icon={<LogIn size={18} />}>{busy ? "Memeriksa…" : "Masuk"}</Button>
         </form>
       </div>
     </div>

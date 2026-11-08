@@ -104,10 +104,12 @@ export function Field({
   label,
   badge,
   error,
+  required,
   children,
 }: {
   label: string;
   badge?: string;
+  required?: boolean;
   error?: string;
   children: ReactNode;
 }) {
@@ -115,7 +117,10 @@ export function Field({
   return (
     <label className={`field${error ? " invalid" : ""}`}>
       <span className="field-label">
-        {label}
+        <span>
+          {label}
+          {required && <Req />}
+        </span>
         {badge && <span className="badge">{badge}</span>}
       </span>
       {children}
@@ -123,6 +128,8 @@ export function Field({
     </label>
   );
 }
+
+export const Req = () => <span className="req">*</span>;
 
 export function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -138,6 +145,7 @@ export function OptionCard({
   icon,
   title,
   hint,
+  tag,
   wide,
 }: {
   on: boolean;
@@ -145,6 +153,7 @@ export function OptionCard({
   icon: ReactNode;
   title: string;
   hint?: string;
+  tag?: ReactNode;
   wide?: boolean;
 }) {
   return (
@@ -153,6 +162,7 @@ export function OptionCard({
       <span className="opt-text">
         <b>{title}</b>
         {hint && <span>{hint}</span>}
+        {tag}
       </span>
     </button>
   );

@@ -1,4 +1,7 @@
-export type IdType = "KTP" | "SIM" | "PASPOR";
+import type { OcrResult } from "./api/types";
+
+export type IdType = "KTP" | "SIM" | "NIP" | "PASPOR" | "LAINNYA";
+export type EntryMode = "SCAN" | "CAMERA" | "MANUAL";
 
 export interface DeviceRow {
   type: string;
@@ -25,6 +28,12 @@ export interface Draft {
   devices: DeviceRow[];
   staffId: string;
   seksiPkl: string;
+  // from /kiosk/ocr: the ID image token (required to register), how it was captured, and how sure the reading is
+  documentToken: string | null;
+  entryMode: EntryMode;
+  ocrConfidence: Record<string, number>;
+  ocrWarnings: string[];
+  returning: OcrResult["returning"];
 }
 
 export interface Option {
@@ -67,4 +76,9 @@ export const emptyDraft = (): Draft => ({
   devices: [emptyDevice()],
   staffId: "",
   seksiPkl: "",
+  documentToken: null,
+  entryMode: "SCAN",
+  ocrConfidence: {},
+  ocrWarnings: [],
+  returning: null,
 });

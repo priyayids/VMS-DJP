@@ -43,7 +43,7 @@ export function Saver() {
         {t("saver.cta")}
       </button>
       <p className="prepare">
-        {t("saver.prepare")} <span>KTP</span> <span>SIM</span> <span>{lang === "id" ? "Paspor" : "Passport"}</span>
+        {t("saver.prepare")} <span>KTP</span> / <span>SIM</span> / <span>{lang === "id" ? "Paspor" : "Passport"}</span>
       </p>
     </div>
   );

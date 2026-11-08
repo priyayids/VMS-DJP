@@ -31,4 +31,5 @@ export const PROGRESS: Partial<Record<Screen, [number, number]>> = {
   visit: [2, 0.45],
   devices: [2, 0.9],
   review: [3, 0.6],
+  ticket: [4, 0], // every step done: the progress bar itself says "complete"
 };

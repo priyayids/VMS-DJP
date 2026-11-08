@@ -1,0 +1,21 @@
+# Dev/test database only (developer machines). Production: deploy/server-windows/.
+name: deploy  # keeps the existing dev volume (deploy_vms-dev-db) after the move to deploy/dev/
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vms
+      POSTGRES_PASSWORD: vms
+      POSTGRES_DB: vms
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - vms-dev-db:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vms"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  vms-dev-db:

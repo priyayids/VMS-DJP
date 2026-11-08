@@ -1,11 +1,14 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import {
-  BookOpenCheck, ClipboardCheck, Database, FileSpreadsheet, LayoutDashboard, LogOut, RotateCcw, ScrollText, ShieldCheck, Users, UserSquare2,
+  BookOpenCheck, ClipboardCheck, Database, FileSpreadsheet, LayoutDashboard, ScrollText, Users, UserSquare2,
 } from "lucide-react";
 import "./admin.css";
-import { actions, useDb, type Role, type User } from "../prototype/store";
-import { Avatar, Badge, ToastProvider } from "./ui";
+import { onUnauthorized, tokens } from "../api/client";
+import { me as fetchMe } from "../api/admin";
+import type { Me } from "../api/types";
+import { ToastProvider } from "./ui";
+import { AccountMenu } from "./AccountMenu";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
 import { Requests } from "./pages/Requests";
@@ -16,46 +19,64 @@ import { UsersPage } from "./pages/Users";
 import { Master } from "./pages/Master";
 import { Log } from "./pages/Log";
 
-export const ROLE_LABEL: Record<Role, string> = { SUPER_ADMIN: "Super Administrator", SEKSI_PKL: "Seksi PKL", SECURITY: "Security" };
-
-interface NavItem { path: string; label: string; icon: typeof LayoutDashboard; roles: Role[]; element: ReactNode }
-const ALL: Role[] = ["SUPER_ADMIN", "SEKSI_PKL", "SECURITY"];
-const MGMT: Role[] = ["SUPER_ADMIN", "SEKSI_PKL"];
-
-// Same role→menu mapping as legacy Sidebar.js; the real backend must enforce it per endpoint too.
+// The menu follows permissions, not role names: roles are editable data; the server enforces every action anyway.
+type Can = (perm: string) => boolean;
+interface NavItem { path: string; label: string; icon: typeof LayoutDashboard; show: (can: Can) => boolean; element: ReactNode }
 const NAV: NavItem[] = [
-  { path: "dashboard", label: "Dashboard", icon: LayoutDashboard, roles: MGMT, element: <Dashboard /> },
-  { path: "requests", label: "Persetujuan", icon: ClipboardCheck, roles: MGMT, element: <Requests /> },
-  { path: "visits", label: "Kunjungan Hari Ini", icon: BookOpenCheck, roles: ALL, element: <Visits /> },
-  { path: "visitors", label: "Pengunjung", icon: UserSquare2, roles: MGMT, element: <Visitors /> },
-  { path: "report", label: "Laporan", icon: FileSpreadsheet, roles: MGMT, element: <Report /> },
-  { path: "log", label: "Log Aktivitas", icon: ScrollText, roles: MGMT, element: <Log /> },
-  { path: "users", label: "Pengguna", icon: Users, roles: ["SUPER_ADMIN"], element: <UsersPage /> },
-  { path: "master", label: "Master Data", icon: Database, roles: ["SUPER_ADMIN"], element: <Master /> },
+  { path: "dashboard", label: "Dashboard", icon: LayoutDashboard, show: () => true, element: <Dashboard /> },
+  { path: "requests", label: "Persetujuan", icon: ClipboardCheck, show: (c) => c("visit.approve"), element: <Requests /> },
+  { path: "visits", label: "Kunjungan Hari Ini", icon: BookOpenCheck, show: (c) => c("visit.checkin") || c("visit.checkout"), element: <Visits /> },
+  { path: "visitors", label: "Pengunjung", icon: UserSquare2, show: (c) => c("visit.approve") || c("visitor.edit") || c("visitor.view_id"), element: <Visitors /> },
+  { path: "report", label: "Laporan", icon: FileSpreadsheet, show: (c) => c("report.export"), element: <Report /> },
+  { path: "log", label: "Log Aktivitas", icon: ScrollText, show: (c) => c("audit.view"), element: <Log /> },
+  { path: "users", label: "Pengguna & Role", icon: Users, show: (c) => c("user.manage") || c("role.manage"), element: <UsersPage /> },
+  { path: "master", label: "Master Data", icon: Database, show: (c) => c("master.manage"), element: <Master /> },
 ];
-export const homeFor = (r: Role) => (r === "SECURITY" ? "/admin/visits" : "/admin/dashboard");
 
-const SESSION = "djp-vms-admin-session";
-const AuthCtx = createContext<{ user: User; logout: () => void }>(null!);
+// Desk-only roles land on today's visits; everyone else on the dashboard.
+export const homeFor = (me: Me) =>
+  me.permissions.includes("visit.checkin") && !me.permissions.includes("visit.approve") ? "/admin/visits" : "/admin/dashboard";
+
+const AuthCtx = createContext<{ user: Me; can: Can; logout: () => void; setUser: (u: Me) => void }>(null!);
 export const useAuth = () => useContext(AuthCtx);
 
 export default function AdminApp() {
-  const db = useDb();
-  const [userId, setUserId] = useState(() => sessionStorage.getItem(SESSION));
-  const user = db.users.find((u) => u.id === userId && u.active) ?? null;
+  const [user, setUser] = useState<Me | null>(null);
+  const [checking, setChecking] = useState(() => Boolean(tokens.staff()));
 
-  const login = (u: User) => { sessionStorage.setItem(SESSION, u.id); setUserId(u.id); };
-  const logout = () => { sessionStorage.removeItem(SESSION); setUserId(null); };
+  const logout = useCallback(() => {
+    tokens.setStaff(null);
+    setUser(null);
+  }, []);
+
+  // Any 401 (expired or revoked session, deactivated account) ends the session cleanly.
+  useEffect(() => {
+    onUnauthorized(logout);
+    return () => {
+      onUnauthorized(null);
+    };
+  }, [logout]);
+
+  useEffect(() => {
+    if (!tokens.staff()) return;
+    fetchMe()
+      .then(setUser)
+      .catch(() => tokens.setStaff(null))
+      .finally(() => setChecking(false));
+  }, []);
+
+  if (checking) return null;
+  const can: Can = (perm) => Boolean(user?.permissions.includes(perm));
 
   return (
     <ToastProvider>
       {user ? (
-        <AuthCtx.Provider value={{ user, logout }}>
+        <AuthCtx.Provider value={{ user, can, logout, setUser }}>
           <Shell />
         </AuthCtx.Provider>
       ) : (
         <Routes>
-          <Route path="*" element={<Login onLogin={login} />} />
+          <Route path="*" element={<Login onLogin={setUser} />} />
         </Routes>
       )}
     </ToastProvider>
@@ -63,16 +84,15 @@ export default function AdminApp() {
 }
 
 function Shell() {
-  const { user, logout } = useAuth();
-  const nav = NAV.filter((n) => n.roles.includes(user.role));
-  const navigate = useNavigate();
+  const { user, can, logout, setUser } = useAuth();
+  const nav = NAV.filter((n) => n.show(can));
   const loc = useLocation();
 
   return (
     <div className="a-shell">
       <aside className="a-side">
         <img src="/logo-djp.png" alt="Kementerian Keuangan · Direktorat Jenderal Pajak" className="a-logo" />
-        <p className="a-app-name">Buku Tamu Digital</p>
+        <p className="a-app-name">Visitor Management System</p>
         <nav>
           {nav.map(({ path, label, icon: Icon }) => (
             <NavLink key={path} to={`/admin/${path}`} className={({ isActive }) => (isActive ? "on" : "")}>
@@ -82,30 +102,13 @@ function Shell() {
           ))}
         </nav>
         <div className="a-side-foot">
-          <div className="a-proto">PROTOTIPE · data contoh</div>
-          <div className="a-me">
-            <Avatar name={user.name} size={40} />
-            <div>
-              <b>{user.name}</b>
-              <Badge tone="navy"><ShieldCheck size={12} /> {ROLE_LABEL[user.role]}</Badge>
-            </div>
-          </div>
-          <button className="a-side-btn" onClick={() => { logout(); navigate("/admin"); }}>
-            <LogOut size={18} /> Keluar
-          </button>
-          <button
-            className="a-side-btn subtle"
-            title="Prototipe: kembalikan data contoh ke awal"
-            onClick={() => { if (confirm("Kembalikan semua data contoh ke kondisi awal?")) actions.resetDemo(); }}
-          >
-            <RotateCcw size={16} /> Reset data contoh
-          </button>
+          <AccountMenu user={user} onUser={setUser} onLogout={logout} />
         </div>
       </aside>
       <main className="a-main" key={loc.pathname}>
         <Routes>
           {nav.map((n) => <Route key={n.path} path={n.path} element={n.element} />)}
-          <Route path="*" element={<Navigate to={homeFor(user.role)} replace />} />
+          <Route path="*" element={<Navigate to={homeFor(user)} replace />} />
         </Routes>
       </main>
     </div>

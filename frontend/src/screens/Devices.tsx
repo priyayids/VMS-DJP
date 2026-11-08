@@ -3,13 +3,14 @@ import { Laptop, Plus, Trash2, X } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
 import { ErrorText, Field, NavFooter, OptionCard, Shell } from "../ui";
-import { deviceBrands, deviceTypes, seksiPkl, staff } from "../prototype/mockApi";
+import { useOptions } from "../kioskData";
 import { deviceErrors, hasErrors } from "../validation";
 import { emptyDevice, type DeviceRow } from "../types";
 
 export function Devices() {
   const t = useT();
   const { draft, update, next } = useFlow();
+  const { device_types, device_brands, escort_staff, seksi_pkl } = useOptions();
   const [tried, setTried] = useState(false);
   const errors = tried ? deviceErrors(draft) : {};
 
@@ -41,8 +42,8 @@ export function Devices() {
 
       {draft.bringsDevices && (
         <div className="reveal stack">
-          <datalist id="device-types">{deviceTypes().map((v) => <option key={v} value={v} />)}</datalist>
-          <datalist id="device-brands">{deviceBrands().map((v) => <option key={v} value={v} />)}</datalist>
+          <datalist id="device-types">{device_types.map((v) => <option key={v.id} value={v.name} />)}</datalist>
+          <datalist id="device-brands">{device_brands.map((v) => <option key={v.id} value={v.name} />)}</datalist>
 
           {draft.devices.map((row, i) => (
             <div className="card device" key={i}>
@@ -58,14 +59,14 @@ export function Devices() {
                 )}
               </div>
               <div className="grid2 tight">
-                <Field label={t("dev.type")} error={errors[`dev.${i}.type`]}>
+                <Field required label={t("dev.type")} error={errors[`dev.${i}.type`]}>
                   <input className="input" list="device-types" value={row.type} onChange={(e) => setRow(i, { type: e.target.value })} />
                 </Field>
-                <Field label={t("dev.brand")} error={errors[`dev.${i}.brand`]}>
+                <Field required label={t("dev.brand")} error={errors[`dev.${i}.brand`]}>
                   <input className="input" list="device-brands" value={row.brand} onChange={(e) => setRow(i, { brand: e.target.value })} />
                 </Field>
               </div>
-              <Field label={t("dev.purpose")} error={errors[`dev.${i}.purpose`]}>
+              <Field required label={t("dev.purpose")} error={errors[`dev.${i}.purpose`]}>
                 <input className="input" value={row.purpose} onChange={(e) => setRow(i, { purpose: e.target.value })} />
               </Field>
             </div>
@@ -76,16 +77,16 @@ export function Devices() {
           </button>
 
           <div className="card grid2 tight">
-            <Field label={t("dev.staff")} error={errors.staffId}>
+            <Field required label={t("dev.staff")} error={errors.staffId}>
               <select className="input" value={draft.staffId} onChange={(e) => update({ staffId: e.target.value })}>
                 <option value="">{t("dev.choose")}</option>
-                {staff().map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                {escort_staff.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
               </select>
             </Field>
-            <Field label={t("dev.seksi")} error={errors.seksiPkl}>
+            <Field required label={t("dev.seksi")} error={errors.seksiPkl}>
               <select className="input" value={draft.seksiPkl} onChange={(e) => update({ seksiPkl: e.target.value })}>
                 <option value="">{t("dev.choose")}</option>
-                {seksiPkl().map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                {seksi_pkl.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
               </select>
             </Field>
           </div>

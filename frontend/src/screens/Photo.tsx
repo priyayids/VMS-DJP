@@ -6,20 +6,6 @@ import { NavFooter, Shell } from "../ui";
 
 type CamState = "starting" | "live" | "unavailable";
 
-function samplePhoto(name: string) {
-  const c = document.createElement("canvas");
-  c.width = c.height = 480;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#dbe7f5";
-  g.fillRect(0, 0, 480, 480);
-  g.fillStyle = "#02275d";
-  g.font = "600 180px Poppins, sans-serif";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(name.split(/\s+/).map((w) => w[0] ?? "").join("").slice(0, 2) || "?", 240, 250);
-  return c.toDataURL("image/jpeg", 0.85);
-}
-
 export function Photo() {
   const t = useT();
   const { draft, update, next } = useFlow();
@@ -118,8 +104,8 @@ export function Photo() {
             <RotateCcw size={32} /> {t("photo.retake")}
           </button>
         ) : cam === "unavailable" ? (
-          <button className="btn proto" onClick={() => update({ photo: samplePhoto(draft.name) })}>
-            {t("photo.protoFake")}
+          <button className="btn ghost wide" onClick={next}>
+            {t("photo.skip")}
           </button>
         ) : (
           <button className="btn shutter" disabled={cam !== "live" || count > 0} onClick={() => setCount(3)}>

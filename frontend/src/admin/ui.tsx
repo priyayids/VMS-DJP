@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CheckCircle2, ChevronLeft, ChevronRight, Inbox, Search, X, XCircle } from "lucide-react";
-import type { RequestStatus } from "../prototype/store";
+import type { Tone } from "./labels";
 
 // ---------- formatting ----------
 const ID = "id-ID";
 export const fmtDate = (s: string) => new Date(s.length === 10 ? s + "T00:00" : s).toLocaleDateString(ID, { day: "numeric", month: "short", year: "numeric" });
-export const fmtTime = (s: string) => new Date(s).toLocaleTimeString(ID, { hour: "2-digit", minute: "2-digit" });
+export const fmtTime = (s: string) => new Date(s).toLocaleTimeString(ID, { hour: "2-digit", minute: "2-digit", hour12: false }).replace(".", ":");
 export const fmtDateTime = (s: string) => `${fmtDate(s)}, ${fmtTime(s)}`;
 export const fmtRange = (a: string, b: string) => (a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`);
 export function fmtAgo(s: string) {
@@ -21,21 +22,9 @@ export function fmtDuration(a: string, b: string | null) {
 }
 
 // ---------- primitives ----------
-type Tone = "gray" | "blue" | "green" | "yellow" | "red" | "navy";
-export const Badge = ({ tone = "gray", children }: { tone?: Tone; children: ReactNode }) => (
+/** The one badge: soft tint, darker text of the same hue. For states that need attention, not decoration. */
+export const Badge = ({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) => (
   <span className={`a-badge ${tone}`}>{children}</span>
-);
-
-const STATUS: Record<RequestStatus, [Tone, string]> = {
-  NEW: ["yellow", "Menunggu"],
-  APPROVED: ["green", "Disetujui"],
-  REJECTED: ["red", "Ditolak"],
-};
-export const StatusBadge = ({ status }: { status: RequestStatus }) => (
-  <Badge tone={STATUS[status][0]}>
-    <i className="dot" />
-    {STATUS[status][1]}
-  </Badge>
 );
 
 export function Avatar({ name, photo, size = 40 }: { name: string; photo?: string | null; size?: number }) {
@@ -44,6 +33,40 @@ export function Avatar({ name, photo, size = 40 }: { name: string; photo?: strin
     <span className="a-avatar" style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {photo ? <img src={photo} alt="" /> : initials}
     </span>
+  );
+}
+
+/** A visitor's face photo that opens full size on click, so staff can check the face against the person at the desk. */
+export function FacePhoto({ name, photo, size }: { name: string; photo: string | null; size: number }) {
+  const [zoom, setZoom] = useState(false);
+  if (!photo) return <Avatar name={name} size={size} />;
+  return (
+    <>
+      <button type="button" className="a-face" onClick={() => setZoom(true)} aria-label={`Perbesar foto ${name}`}>
+        <Avatar name={name} photo={photo} size={size} />
+      </button>
+      {zoom && createPortal(<PhotoZoom name={name} photo={photo} onClose={() => setZoom(false)} />, document.body)}
+    </>
+  );
+}
+
+function PhotoZoom({ name, photo, onClose }: { name: string; photo: string; onClose: () => void }) {
+  useEffect(() => {
+    // capture + stop: Esc closes only the photo, not the drawer underneath
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [onClose]);
+  return (
+    <div className="a-overlay center a-zoom" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <figure role="dialog" aria-modal="true" aria-label={`Foto wajah ${name}`}>
+        <img src={photo} alt={`Foto wajah ${name}`} />
+        <figcaption>
+          <b>{name}</b>
+          <button className="a-icon-btn" onClick={onClose} aria-label="Tutup" autoFocus><X size={20} /></button>
+        </figcaption>
+      </figure>
+    </div>
   );
 }
 
@@ -131,9 +154,9 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 // ---------- table with client-side pagination ----------
 export interface Column<T> { key: string; header: string; render: (row: T) => ReactNode; width?: string | number; align?: "right" | "center" }
 
-export function Table<T extends { id: string }>({
+export function Table<T extends { id: string | number }>({
   columns, rows, onRowClick, empty = "Tidak ada data", pageSize = 10, selectedId,
-}: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | null }) {
+}: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | number | null }) {
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   useEffect(() => { if (page > pages) setPage(1); }, [page, pages]);
@@ -227,6 +250,21 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   );
 }
 
+/** Outcome of an action the user must notice (an export that did or didn't download): one icon, one message, OK. */
+export function AlertDialog({ kind, title, children, onClose }: { kind: "success" | "danger"; title: string; children: ReactNode; onClose: () => void }) {
+  useEscape(true, onClose);
+  return (
+    <div className="a-overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`a-modal a-alert ${kind}`} role="alertdialog" aria-modal="true" aria-labelledby="a-alert-title">
+        <span className="a-alert-ico" aria-hidden="true">{kind === "success" ? <CheckCircle2 size={32} /> : <XCircle size={32} />}</span>
+        <h2 id="a-alert-title">{title}</h2>
+        <div className="a-alert-text">{children}</div>
+        <Button kind="navy" autoFocus onClick={onClose}>OK</Button>
+      </div>
+    </div>
+  );
+}
+
 // ---------- toasts ----------
 interface Toast { id: number; kind: "ok" | "err"; text: string }
 const ToastCtx = createContext<(text: string, kind?: Toast["kind"]) => void>(() => {});
@@ -258,7 +296,7 @@ export function KV({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="a-kv">
       <span>{k}</span>
-      <div>{children || "–"}</div>
+      <div>{children || <span className="c-empty" aria-label="Tidak ada">—</span>}</div>
     </div>
   );
 }

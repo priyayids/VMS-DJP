@@ -20,3 +20,10 @@ media/
 captures/
 samples/
 out/
+!deploy/dev/db-init/*.sql
+!backend/tests/fixtures/*.sql
+agent/.venv/
+deploy/server-windows/.env
+deploy/server-windows/legacy/
+deploy/server-windows/logs/
+deploy/server-windows/vms-root.crt

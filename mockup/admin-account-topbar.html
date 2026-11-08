@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Mockup: akun di kanan atas (admin)</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Tokens copied from frontend/src/styles.css and admin.css so the mockup matches the app. */
+:root{
+  --navy-800:#02275d; --blue-600:#0e5bae; --yellow-500:#ffb822;
+  --gray-50:#f7f8fa; --gray-100:#ebecf1; --gray-300:#cccccc; --gray-500:#8a909c;
+  --text:#212529; --muted:#5b6475; --danger-fg:#a3243b; --danger-bg:#fdecef;
+  --success-dot:#1a7f4e; --warning-fg:#8a4a00;
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:Poppins,system-ui,sans-serif;font-size:14px;color:var(--text);background:#dfe3ea;padding:32px}
+h1.doc{font-size:18px;font-weight:600;margin-bottom:4px}
+p.doc{color:var(--muted);margin-bottom:20px;max-width:900px;line-height:1.5}
+.label{font-size:12.5px;font-weight:500;color:var(--muted);margin:28px 0 8px}
+
+/* app frame */
+.frame{width:1280px;height:560px;background:var(--gray-50);border-radius:10px;overflow:hidden;display:grid;grid-template-columns:248px 1fr;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.side{background:#fff;border-right:1px solid var(--gray-100);padding:20px 12px;display:flex;flex-direction:column}
+.side img{height:40px;align-self:flex-start;margin:0 8px}
+.side .app{font-size:12px;color:var(--muted);margin:10px 8px 20px}
+.side nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:var(--muted);font-weight:500;text-decoration:none}
+.side nav a.on{background:var(--gray-50);color:var(--text);box-shadow:inset 3px 0 0 var(--navy-800)}
+.side nav svg{width:18px;height:18px}
+.side .ver{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--gray-100);font-size:12px;color:var(--gray-500)}
+
+.main{display:flex;flex-direction:column;min-width:0}
+/* top bar: 56px, white, one hairline; the account sits at the far right */
+.top{height:56px;flex:none;background:#fff;border-bottom:1px solid var(--gray-100);display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+.crumb{font-size:13px;color:var(--muted)} .crumb b{color:var(--text);font-weight:500}
+.acct{position:relative}
+.trigger{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px 0 4px;border-radius:8px;border:1px solid transparent;background:none;font:inherit;cursor:pointer}
+.trigger:hover,.trigger.open{background:var(--gray-50);border-color:var(--gray-100)}
+.ph{width:32px;height:32px;border-radius:50%;background:var(--gray-100);display:grid;place-items:center;color:var(--gray-500);overflow:hidden;flex:none}
+.ph svg{width:18px;height:18px}
+.ph img{width:100%;height:100%;object-fit:cover}
+.who{text-align:left;line-height:1.25}
+.who b{display:block;font-size:13.5px;font-weight:500;color:var(--text)}
+.who span{font-size:12px;color:var(--muted)}
+.chev{width:16px;height:16px;color:var(--gray-500)}
+
+/* dropdown: 288px, anchored to the trigger's right edge */
+.menu{position:absolute;right:0;top:calc(100% + 6px);width:288px;background:#fff;border:1px solid var(--gray-100);border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.12);padding:6px;z-index:5}
+.menu header{display:flex;gap:12px;align-items:center;padding:10px 10px 12px;border-bottom:1px solid var(--gray-100);margin-bottom:6px}
+.menu header .ph{width:40px;height:40px}
+.menu header b{display:block;font-weight:500}
+.menu header span{font-size:12.5px;color:var(--muted)}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;padding:4px 10px 10px;font-size:12.5px;border-bottom:1px solid var(--gray-100);margin-bottom:6px}
+.meta dt{color:var(--muted)} .meta dd{color:var(--text)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--success-dot);margin-right:6px;vertical-align:middle}
+.item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:6px;font:inherit;font-size:13.5px;color:var(--text);background:none;border:0;text-align:left;cursor:pointer}
+.item:hover,.item.hover{background:var(--gray-50)}
+.item svg{width:16px;height:16px;color:var(--gray-500)}
+.item kbd{margin-left:auto;font-family:inherit;font-size:11.5px;color:var(--gray-500)}
+.item.danger{color:var(--danger-fg)} .item.danger svg{color:var(--danger-fg)}
+.item.danger:hover{background:var(--danger-bg)}
+hr{border:0;height:1px;background:var(--gray-100);margin:6px 0}
+
+.content{padding:24px 28px}
+.content h2{font-size:22px;font-weight:600;color:var(--navy-800)}
+.content p{color:var(--muted);margin-top:4px}
+.ghost{margin-top:20px;height:300px;border:1px dashed var(--gray-300);border-radius:10px;display:grid;place-items:center;color:var(--gray-500)}
+
+.notes{margin-top:28px;max-width:1280px;background:#fff;border-radius:10px;padding:20px 24px;line-height:1.6}
+.notes h2{font-size:15px;font-weight:600;margin-bottom:8px}
+.notes li{margin-left:18px}
+</style>
+</head>
+<body>
+<h1 class="doc">Akun pengguna di kanan atas: mockup</h1>
+<p class="doc">Usulan: kartu akun dipindah dari bawah sidebar ke bilah atas, seperti pola umum aplikasi enterprise. Data dan menu tetap sama dengan versi sekarang (Profil saya, Ubah kata sandi, Keluar); tidak ada fitur baru. Nama dan peran di bawah ini contoh.</p>
+
+<!-- reusable icons -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+</svg>
+
+<template id="side">
+  <aside class="side">
+    <img src="logo-djp.png" alt="Direktorat Jenderal Pajak">
+    <p class="app">Visitor Management System</p>
+    <nav>
+      <a class="on"><svg><use href="#i-grid"/></svg>Dashboard</a>
+      <a><svg><use href="#i-list"/></svg>Pendaftaran</a>
+      <a><svg><use href="#i-list"/></svg>Kunjungan Hari Ini</a>
+      <a><svg><use href="#i-list"/></svg>Pengunjung</a>
+      <a><svg><use href="#i-list"/></svg>Laporan</a>
+      <a><svg><use href="#i-list"/></svg>Log Aktivitas</a>
+      <a><svg><use href="#i-list"/></svg>Pengguna &amp; Role</a>
+    </nav>
+    <div class="ver">VMS v0.3.0</div>
+  </aside>
+</template>
+
+<div class="label">1 · Tertutup (default)</div>
+<div class="frame" data-side>
+  <div class="main">
+    <div class="top">
+      <span class="crumb">Admin / <b>Dashboard</b></span>
+      <div class="acct">
+        <button class="trigger"><span class="ph"><svg><use href="#i-user"/></svg></span>
+          <span class="who"><b>Rina Wulandari</b><span>Seksi PKL</span></span>
+          <svg class="chev"><use href="#i-chev"/></svg></button>
+      </div>
+    </div>
+    <div class="content"><h2>Dashboard</h2><p>Kamis, 29 Oktober 2026</p><div class="ghost">isi halaman tidak berubah</div></div>
+  </div>
+</div>
+
+<div class="label">2 · Terbuka</div>
+<div class="frame" data-side>
+  <div class="main">
+    <div class="top">
+      <span class="crumb">Admin / <b>Dashboard</b></span>
+      <div class="acct">
+        <button class="trigger open"><span class="ph"><svg><use href="#i-user"/></svg></span>
+          <span class="who"><b>Rina Wulandari</b><span>Seksi PKL</span></span>
+          <svg class="chev" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+        <div class="menu" role="menu">
+          <header><span class="ph"><svg><use href="#i-user"/></svg></span>
+            <div><b>Rina Wulandari</b><span>@rina.w</span></div></header>
+          <dl class="meta">
+            <dt>Peran</dt><dd>Seksi PKL</dd>
+            <dt>Sesi</dt><dd><i class="dot"></i>Login hari ini, 07:52</dd>
+          </dl>
+          <button class="item hover"><svg><use href="#i-user"/></svg>Profil saya</button>
+          <button class="item"><svg><use href="#i-key"/></svg>Ubah kata sandi</button>
+          <hr>
+          <button class="item danger"><svg><use href="#i-out"/></svg>Keluar</button>
+        </div>
+      </div>
+    </div>
+    <div class="content"><h2>Dashboard</h2><p>Kamis, 29 Oktober 2026</p><div class="ghost">isi halaman tidak berubah</div></div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>Yang berubah dibanding sekarang</h2>
+  <ul>
+    <li>Kartu akun di bawah sidebar dihapus; sidebar hanya navigasi, versi aplikasi pindah ke kaki sidebar sebagai teks kecil.</li>
+    <li>Bilah atas 56px berisi jejak halaman di kiri dan akun di kanan. Tombol akun tanpa bingkai; latar abu-abu tipis saat hover/terbuka.</li>
+    <li>Foto profil dipakai bila ada; tanpa foto tampil ikon orang netral, bukan inisial berwarna.</li>
+    <li>Menu 288px rata kanan: identitas, peran, waktu login, lalu aksi. "Keluar" dipisah garis dan berwarna merah karena mengakhiri sesi.</li>
+    <li>Menu aktif sidebar memakai latar abu-abu dan garis navy tipis di kiri, menggantikan blok navy penuh dan aksen kuning.</li>
+    <li>Navigasi keyboard tetap: Enter/Spasi membuka, Esc menutup, klik di luar menutup.</li>
+  </ul>
+</div>
+
+<script>
+  // Put the shared sidebar into each frame (keeps the two states identical apart from the menu).
+  const side = document.getElementById("side");
+  document.querySelectorAll("[data-side]").forEach((f) => f.prepend(side.content.cloneNode(true)));
+</script>
+</body>
+</html>

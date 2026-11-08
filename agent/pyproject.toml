@@ -1,0 +1,46 @@
+[project]
+name = "vms-scanner-agent"
+version = "0.2.0"
+description = "Kiosk-local scanner agent for the DJP VMS (Plustek D600 Plus)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.162.0",
+    "numpy>=2.5.4",
+    "pillow>=13.0.0",
+    "pydantic-settings>=2.16.1",
+    "pyusb>=1.3.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+vms-agent = "vms_agent.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "vms_agent"
+module-root = ""
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["driver_linux"]  # vendored from plustekDocumentScanner, kept byte-identical except the chdir
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.0",
+    "pytest>=9.1.1",
+    "ruff>=0.17.3",
+]
