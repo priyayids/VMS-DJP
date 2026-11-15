@@ -40,19 +40,32 @@ On the build machine, from the repo root, after every test has passed and the re
 docker build -f deploy/server-windows/api.Dockerfile -t djp-vms-api:demo .
 docker build -f deploy/server-windows/web.Dockerfile -t djp-vms-web:demo \
   --build-arg VITE_DEMO_LOGIN="<demo user>:<demo password>" .          # login placeholders, demo only
-docker save djp-vms-api:demo djp-vms-web:demo | gzip | ssh root@<host> 'gunzip | docker load'
+ssh root@<host> 'docker tag djp-vms-api:demo djp-vms-api:demo-<old version> &&
+                 docker tag djp-vms-web:demo djp-vms-web:demo-<old version>'   # rollback copies, before loading
+docker save djp-vms-api:demo djp-vms-web:demo | gzip -1 | ssh root@<host> 'gunzip | docker load'   # ~0.5 GB compressed, ~10 min
 git archive HEAD deploy | ssh root@<host> 'tar -x -C /srv/demo-vms'   # committed files only, never local ones
 ```
 On the host, from `/srv/demo-vms`:
 ```bash
 C="docker compose -p demo-vms --env-file .env -f deploy/server-windows/compose.yml -f deploy/demo/compose.yml"
-$C exec -T db pg_dump -U vms -d vms -Fc > ~/demo-vms-backup-$(date +%F-%H%M).dump   # before any migration
+$C exec -T db pg_dump -U vms -d vms -Fc > /root/demo-vms-backup-$(date +%F-%H%M)-before-<new version>.dump
 $C up -d --wait --no-build          # the migrate service runs `alembic upgrade head`, then api and web restart
 curl -s http://127.0.0.1:8096/api/version                                           # new version and revision
 ```
-Then check from outside: `https://demo-vms.app-cube.tech/api/version`, the admin login, the kiosk, and
-`/api/integration/docs`. To roll back: load the previous images (tag them before replacing) and restore the dump
-with `pg_restore --clean`.
+Then check:
+- From outside: `https://demo-vms.app-cube.tech/api/version`, the admin login, the kiosk (enrol a temporary kiosk
+  token from Access Keys, then delete it), `/api/integration/docs`, and an API call with a temporary API key.
+- On the host: `sh /root/demo-vms-hostcheck.sh` and compare with `/root/demo-vms-hostcheck.after`. Every other site on
+  the host must answer as before.
+
+Cloudflare in front of the demo rejects some scripted clients (Python's default user agent gets 403); use curl or a
+browser for checks. To roll back: `docker tag djp-vms-api:demo-<old version> djp-vms-api:demo` (and web), restore
+the dump with `pg_restore --clean -U vms -d vms`, then `up -d --wait --no-build` with the previous `deploy/` folder.
+
+Deploy log:
+- 2026-11-13: first deploy, 0.3.0 at schema 0005.
+- 2026-11-15: 0.4.0 at schema 0013. Rollback copies: images `demo-0.3.0`, dump
+  `/root/demo-vms-backup-2026-11-15-1314-before-0.4.0.dump`, old files `/root/demo-vms-deploy-before-0.4.0/`.
 
 ### Fresh demo data
 ```bash
