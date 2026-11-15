@@ -21,6 +21,7 @@ class AuditEvent(Base):
     actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     actor_name: Mapped[str] = mapped_column(String(150))
     kiosk_id: Mapped[int | None] = mapped_column(ForeignKey("kiosk_device.id"))
+    api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_key.id"))  # actions of another system
     action: Mapped[str] = mapped_column(String(30))
     entity_type: Mapped[str] = mapped_column(String(50))
     entity_id: Mapped[int | None] = mapped_column(BigInteger)

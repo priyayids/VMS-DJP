@@ -164,9 +164,41 @@ input, textarea { user-select: text; }
 .input.from-card:focus { background: #fff; border-color: var(--blue-600); }
 .input.mono { letter-spacing: 2px; font-variant-numeric: tabular-nums; }
 .input.area { padding: 22px 28px; resize: none; line-height: 1.4; min-height: 150px; }
-select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--navy-800) 50%), linear-gradient(135deg, var(--navy-800) 50%, transparent 50%); background-position: calc(100% - 38px) 50%, calc(100% - 28px) 50%; background-size: 10px 10px; background-repeat: no-repeat; padding-right: 64px; }
-.field.invalid .input { border-color: var(--danger); background: #fff6f7; }
+.field-count { font-size: 20px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.field-count.full { color: var(--danger); }
+/* kiosk dropdown (Select in ui.tsx): the trigger looks like the other inputs, the list is drawn on the canvas */
+.select { position: relative; }
+.select-trigger { display: flex; align-items: center; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.select-trigger.empty { color: var(--muted); }
+.select-trigger, select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--navy-800) 50%), linear-gradient(135deg, var(--navy-800) 50%, transparent 50%); background-position: calc(100% - 38px) 50%, calc(100% - 28px) 50%; background-size: 10px 10px; background-repeat: no-repeat; padding-right: 64px; }
+/* portalled to .stage; left/top|bottom/width/max-height come from Select so it sits on its field */
+.select-backdrop { position: absolute; inset: 0; z-index: 49; background: rgba(5, 34, 64, 0.28); animation: fade 140ms ease both; }
+.select-panel { position: absolute; inset: auto; z-index: 50; /* inset: undo `.stage > *`; Select sets the edges */ overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 2px solid var(--blue-600); border-radius: var(--radius); box-shadow: var(--shadow-lift); padding: 10px; animation: fade 140ms ease both; }
+.select-option { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; min-height: var(--touch); padding: 14px 24px; border-radius: var(--radius-sm); font-size: 30px; text-align: left; color: var(--text); line-height: 1.25; }
+.select-option + .select-option { border-top: 1px solid var(--gray-100); }
+.select-option:active { background: var(--gray-100); }
+.select-option.on { background: var(--blue-50); color: var(--navy-800); font-weight: 600; }
+.select-option.on + .select-option, .select-option:has(+ .on) { border-color: transparent; }
+.select-option svg { flex: none; color: var(--blue-600); }
+.select-option.person span { display: flex; flex-direction: column; gap: 4px; }
+.select-option.person small { font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.select-note { padding: 22px 24px; font-size: 24px; color: var(--muted); }
+/* type-to-search field: magnifier inside the input */
+.search-input { position: relative; }
+.search-input > svg { position: absolute; left: 26px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search-input .input { padding-left: 76px; }
+/* the chosen person: name, masked ID and company, with a button to pick someone else */
+.person-picked { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: var(--touch); padding: 18px 18px 18px 28px; border: 2px solid var(--blue-600); border-radius: var(--radius-sm); background: var(--blue-50); }
+.person-picked > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.person-picked b { font-size: 30px; color: var(--navy-800); }
+.person-picked span { font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.person-picked .btn { flex: none; min-height: 72px; padding: 0 28px; font-size: 24px; }
+.field.invalid .input { border-color: var(--danger); background-color: #fff6f7; } /* colour only: a dropdown keeps its arrow */
 .field-error { color: var(--danger); font-size: 21px; font-weight: 500; animation: shake 360ms ease both; }
+/* ID number lookup under the field: checking / found (with "not me") / new */
+.lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: 22px; font-weight: 500; color: var(--muted); }
+.lookup.found { color: var(--ok); }
+.lookup .link { padding: 4px; font-size: 22px; }
 .field-error.big { display: flex; gap: 12px; align-items: center; font-size: 24px; background: #fff0f2; padding: 20px 26px; border-radius: var(--radius-sm); }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 @keyframes ocr-fill { 0% { background: linear-gradient(90deg, #fff3d1 0%, #fffcf3 40%, #fff3d1 80%) 0 0 / 300% 100%; color: transparent; } 70% { color: transparent; } 100% { background-position: -200% 0; } }
@@ -255,6 +287,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .nocam b { font-size: 34px; color: #fff; }
 .nocam span { font-size: 24px; }
 .photo-stage .btn.ghost.wide { width: 720px; }
+/* shutter, with "Ganti kamera" beside it when the kiosk has more than one camera */
+.cam-actions { display: flex; align-items: center; justify-content: center; gap: 24px; }
+.btn.ghost.cam-switch { border-radius: 999px; padding: 0 40px; }
 
 /* ---------- devices ---------- */
 .device { gap: 22px; }
@@ -278,12 +313,6 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .tk { gap: 8px; }
 .tk span { font-size: 24px; font-weight: 500; color: var(--muted); }
 .tk b { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 96px; font-weight: 700; letter-spacing: 8px; line-height: 1.1; color: var(--navy-800); }
-.tk-h { font-size: 30px; font-weight: 600; color: var(--navy-800); }
-.tk-steps { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 32px; }
-.tk-steps li { display: flex; gap: 24px; align-items: flex-start; }
-.tk-steps span { flex: none; width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--gray-300); display: grid; place-items: center; font-size: 22px; font-weight: 600; color: var(--navy-800); }
-.tk-steps b { display: block; font-size: 28px; font-weight: 600; color: var(--text); }
-.tk-steps p { margin-top: 4px; font-size: 23px; color: var(--muted); line-height: 1.4; }
 .foot .tk-done { flex: 0 0 280px; }
 .tk-timer { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; font-size: 22px; color: var(--muted); }
 .tk-timer i { display: block; height: 6px; border-radius: 3px; background: var(--gray-100); overflow: hidden; }
@@ -309,15 +338,27 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 /* kiosk not enrolled / server unreachable */
 .kiosk-blocked {
   height: 100%;
-  display: grid;
-  place-content: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   text-align: center;
-  gap: 16px;
-  padding: 80px;
-  color: var(--navy, #02275d);
+  padding: 160px 96px 140px;
+  background: linear-gradient(180deg, #fff 0%, var(--gray-50) 100%);
+  color: var(--navy-800);
 }
-.kiosk-blocked h1 { font-size: 56px; margin: 0; }
-.kiosk-blocked p { font-size: 30px; opacity: 0.75; margin: 0; }
+.kiosk-blocked-body { display: flex; flex-direction: column; align-items: center; gap: 28px; max-width: 820px; }
+.kiosk-blocked-ico { display: grid; place-items: center; width: 184px; height: 184px; border-radius: 50%; background: var(--yellow-50); color: var(--yellow-700); margin-bottom: 12px; }
+.kiosk-blocked h1 { font-size: 60px; line-height: 1.15; margin: 0; }
+.kiosk-blocked-body p { font-size: 32px; line-height: 1.5; color: var(--muted); margin: 0; }
+.kiosk-blocked-retry { display: flex; align-items: center; gap: 18px; font-size: 26px; font-weight: 600; color: var(--muted); margin: 0;
+  padding: 18px 32px; border-radius: 999px; background: #fff; border: 1px solid var(--gray-100); }
+.kiosk-dots { display: inline-flex; gap: 8px; }
+.btn.primary.crash-restart { flex: none; min-width: 560px; } /* .btn.primary grows to fill footers; here it is one button */
+.kiosk-dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--yellow-500); animation: kiosk-dot 1.2s ease-in-out infinite; }
+.kiosk-dots i:nth-child(2) { animation-delay: 0.15s; }
+.kiosk-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes kiosk-dot { 0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
 
 /* scanner status badge */
 .scan-badge { display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 600; padding: 14px 24px;

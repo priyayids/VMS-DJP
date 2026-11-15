@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, ChevronLeft, ChevronRight, Inbox, Search, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Eye, EyeOff, Inbox, Search, X, XCircle } from "lucide-react";
 import type { Tone } from "./labels";
 
 // ---------- formatting ----------
@@ -45,12 +45,25 @@ export function FacePhoto({ name, photo, size }: { name: string; photo: string |
       <button type="button" className="a-face" onClick={() => setZoom(true)} aria-label={`Perbesar foto ${name}`}>
         <Avatar name={name} photo={photo} size={size} />
       </button>
-      {zoom && createPortal(<PhotoZoom name={name} photo={photo} onClose={() => setZoom(false)} />, document.body)}
+      {zoom && createPortal(<PhotoZoom caption={name} alt={`Foto wajah ${name}`} src={photo} onClose={() => setZoom(false)} />, document.body)}
     </>
   );
 }
 
-function PhotoZoom({ name, photo, onClose }: { name: string; photo: string; onClose: () => void }) {
+/** An image that opens full size when clicked (same viewer as FacePhoto). */
+export function ZoomableImage({ src, alt, caption }: { src: string; alt: string; caption: string }) {
+  const [zoom, setZoom] = useState(false);
+  return (
+    <>
+      <button type="button" className="a-zoomable" onClick={() => setZoom(true)} aria-label={`Perbesar: ${alt}`}>
+        <img src={src} alt={alt} />
+      </button>
+      {zoom && createPortal(<PhotoZoom caption={caption} alt={alt} src={src} onClose={() => setZoom(false)} />, document.body)}
+    </>
+  );
+}
+
+function PhotoZoom({ caption, alt, src, onClose }: { caption: string; alt: string; src: string; onClose: () => void }) {
   useEffect(() => {
     // capture + stop: Esc closes only the photo, not the drawer underneath
     const on = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
@@ -59,11 +72,11 @@ function PhotoZoom({ name, photo, onClose }: { name: string; photo: string; onCl
   }, [onClose]);
   return (
     <div className="a-overlay center a-zoom" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <figure role="dialog" aria-modal="true" aria-label={`Foto wajah ${name}`}>
-        <img src={photo} alt={`Foto wajah ${name}`} />
+      <figure role="dialog" aria-modal="true" aria-label={alt}>
+        <img src={src} alt={alt} />
         <figcaption>
-          <b>{name}</b>
-          <button className="a-icon-btn" onClick={onClose} aria-label="Tutup" autoFocus><X size={20} /></button>
+          <b>{caption}</b>
+          <button className="a-icon-btn a-close" onClick={onClose} aria-label="Tutup" autoFocus><X size={20} /></button>
         </figcaption>
       </figure>
     </div>
@@ -126,7 +139,7 @@ export function Tabs<T extends string>({ items, value, onChange }: { items: { id
       {items.map((i) => (
         <button key={i.id} role="tab" aria-selected={i.id === value} className={i.id === value ? "on" : ""} onClick={() => onChange(i.id)}>
           {i.label}
-          {i.count !== undefined && <span className="count">{i.count}</span>}
+          {i.count !== undefined && <span className="count">{i.count.toLocaleString("id-ID")}</span>}
         </button>
       ))}
     </div>
@@ -143,33 +156,111 @@ export function Field({ label, error, hint, children }: { label: string; error?:
   );
 }
 
-export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+/** Password box with a show/hide button. */
+export function PasswordInput(props: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "className">) {
+  const [show, setShow] = useState(false);
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} className={`a-toggle${on ? " on" : ""}`} onClick={() => onChange(!on)}>
-      <span />
-    </button>
+    <div className="a-input-wrap">
+      <input {...props} className="a-input" type={show ? "text" : "password"} />
+      <button type="button" className="a-icon-btn" aria-label={show ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} aria-pressed={show}
+        onClick={() => setShow(!show)}>
+        {show ? <EyeOff size={18} /> : <Eye size={18} />}
+      </button>
+    </div>
   );
 }
 
 // ---------- table with client-side pagination ----------
 export interface Column<T> { key: string; header: string; render: (row: T) => ReactNode; width?: string | number; align?: "right" | "center" }
 
-export function Table<T extends { id: string | number }>({
-  columns, rows, onRowClick, empty = "Tidak ada data", pageSize = 10, selectedId,
-}: { columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | number | null }) {
+const SIZE_KEY = "djp-vms-page-size:";
+
+/** Page and rows-per-page of one table. The size is remembered per table (`id`) in this browser;
+ *  the page goes back to 1 whenever `filters` change, so a new search never opens on an empty page 40. */
+export function usePaging(id: string, defaultSize: number, filters: unknown[] = []) {
+  const [size, setSizeState] = useState(() => (id && Number(localStorage.getItem(SIZE_KEY + id))) || defaultSize);
   const [page, setPage] = useState(1);
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  useEffect(() => { if (page > pages) setPage(1); }, [page, pages]);
-  const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+  const key = JSON.stringify(filters);
+  const [seen, setSeen] = useState(key);
+  if (seen !== key) { setSeen(key); setPage(1); } // during render: no fetch of the old page with the new filters
+  const setSize = (n: number) => {
+    if (id) localStorage.setItem(SIZE_KEY + id, String(n));
+    setSizeState(n);
+    setPage(1);
+  };
+  return { page, size, defaultSize, setPage, setSize, limit: size, offset: (page - 1) * size };
+}
+export type Paging = ReturnType<typeof usePaging>;
+
+/** Page numbers to show; 0 is a gap. Always the first and last page, the current one and its neighbours. */
+export function pageList(page: number, pages: number): number[] {
+  const lo = Math.max(1, Math.min(page - 1, pages - 4));
+  const hi = Math.min(pages, Math.max(page + 1, 5));
+  const out: number[] = [];
+  if (lo > 1) out.push(1);
+  if (lo > 2) out.push(lo === 3 ? 2 : 0); // a gap never hides just one page
+  for (let x = lo; x <= hi; x++) out.push(x);
+  if (hi < pages - 1) out.push(hi === pages - 2 ? pages - 1 : 0);
+  if (hi < pages) out.push(pages);
+  return out;
+}
+
+const num = (n: number) => n.toLocaleString("id-ID");
+
+function Pager({ total, p }: { total: number; p: Paging }) {
+  const pages = Math.max(1, Math.ceil(total / p.size));
+  const sizes = [...new Set([p.defaultSize, 10, 25, 50])].sort((a, b) => a - b);
+  useEffect(() => { if (p.page > pages) p.setPage(pages); }, [p.page, pages]); // the last page emptied (approved, deleted)
+  if (total <= sizes[0]) return null;
+  return (
+    <div className="a-pager">
+      <span>{num(p.offset + 1)}–{num(Math.min(p.offset + p.size, total))} dari {num(total)}</span>
+      <div className="a-row">
+        <label className="a-row tight">
+          Baris per halaman
+          <select className="a-input sm" value={p.size} onChange={(e) => p.setSize(Number(e.target.value))}>
+            {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <nav className="a-pages" aria-label="Halaman">
+          <Button small icon={<ChevronsLeft size={16} />} disabled={p.page === 1} onClick={() => p.setPage(1)} aria-label="Halaman pertama" />
+          <Button small icon={<ChevronLeft size={16} />} disabled={p.page === 1} onClick={() => p.setPage(p.page - 1)} aria-label="Sebelumnya" />
+          {pageList(p.page, pages).map((x, i) => x === 0 ? <span key={`gap${i}`} className="a-page-gap" aria-hidden>…</span> : (
+            <button key={x} type="button" className={`a-page${x === p.page ? " on" : ""}`} aria-current={x === p.page ? "page" : undefined}
+              aria-label={`Halaman ${x}`} onClick={() => p.setPage(x)}>{num(x)}</button>
+          ))}
+          <Button small icon={<ChevronRight size={16} />} disabled={p.page === pages} onClick={() => p.setPage(p.page + 1)} aria-label="Berikutnya" />
+          <Button small icon={<ChevronsRight size={16} />} disabled={p.page === pages} onClick={() => p.setPage(pages)} aria-label="Halaman terakhir" />
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+/** Server paging: pass `paging` and `total`, `rows` is the current page. Without `total` the rows are all
+ *  in memory and paged here (`id` remembers the page size). */
+export function Table<T extends { id: string | number }>({
+  columns, rows, onRowClick, empty = "Tidak ada data", pageSize = 10, selectedId, id = "", paging, total,
+}: {
+  columns: Column<T>[]; rows: T[]; onRowClick?: (r: T) => void; empty?: string; pageSize?: number; selectedId?: string | number | null;
+  id?: string; paging?: Paging; total?: number;
+}) {
+  const own = usePaging(id, pageSize);
+  const p = paging ?? own;
+  const server = total !== undefined;
+  const slice = server ? rows : rows.slice(p.offset, p.offset + p.size);
 
   return (
     <div className="a-table-wrap">
       <table className="a-table">
         <thead>
-          <tr>{columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.header}</th>)}</tr>
+          <tr>
+            <th className="a-no">No.</th>
+            {columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.header}</th>)}
+          </tr>
         </thead>
         <tbody>
-          {slice.map((r) => (
+          {slice.map((r, i) => (
             <tr
               key={r.id}
               className={`${onRowClick ? "clickable" : ""}${selectedId === r.id ? " selected" : ""}`}
@@ -177,41 +268,40 @@ export function Table<T extends { id: string | number }>({
               tabIndex={onRowClick ? 0 : undefined}
               onKeyDown={onRowClick ? (e) => e.key === "Enter" && onRowClick(r) : undefined}
             >
+              <td className="a-no">{num(p.offset + i + 1)}</td>
               {columns.map((c) => <td key={c.key} style={{ textAlign: c.align }}>{c.render(r)}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
-      {rows.length === 0 && (
+      {slice.length === 0 && (
         <div className="a-empty">
           <Inbox size={36} strokeWidth={1.5} />
           <p>{empty}</p>
         </div>
       )}
-      {rows.length > pageSize && (
-        <div className="a-pager">
-          <span>
-            {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, rows.length)} dari {rows.length}
-          </span>
-          <div className="a-row">
-            <Button small icon={<ChevronLeft size={16} />} disabled={page === 1} onClick={() => setPage(page - 1)} aria-label="Sebelumnya" />
-            <span className="a-page-no">{page} / {pages}</span>
-            <Button small icon={<ChevronRight size={16} />} disabled={page === pages} onClick={() => setPage(page + 1)} aria-label="Berikutnya" />
-          </div>
-        </div>
-      )}
+      <Pager total={server ? total : rows.length} p={p} />
     </div>
   );
 }
 
 // ---------- drawer & modal ----------
+// Open drawers/modals, newest last: Esc closes only the top one (a reject dialog, not the visit under it).
+const escStack: symbol[] = [];
 function useEscape(open: boolean, onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose; // a new callback each render must not move this dialog in the stack
   useEffect(() => {
     if (!open) return;
-    const on = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const me = Symbol();
+    escStack.push(me);
+    const on = (e: KeyboardEvent) => e.key === "Escape" && escStack.at(-1) === me && close.current();
     window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener("keydown", on);
+      escStack.splice(escStack.indexOf(me), 1);
+    };
+  }, [open]);
 }
 
 export function Drawer({ open, onClose, title, sub, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; sub?: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
@@ -227,7 +317,7 @@ export function Drawer({ open, onClose, title, sub, children, footer, wide }: { 
             <h2>{title}</h2>
             {sub && <div className="a-drawer-sub">{sub}</div>}
           </div>
-          <button className="a-icon-btn" onClick={onClose} aria-label="Tutup"><X size={22} /></button>
+          <button className="a-icon-btn a-close" onClick={onClose} aria-label="Tutup"><X size={22} /></button>
         </header>
         <div className="a-drawer-body">{children}</div>
         {footer && <footer>{footer}</footer>}
@@ -236,13 +326,22 @@ export function Drawer({ open, onClose, title, sub, children, footer, wide }: { 
   );
 }
 
-export function Modal({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer: ReactNode }) {
+export function Modal({ open, onClose, title, sub, wide, medium, children, footer }: {
+  open: boolean; onClose: () => void; title: string; sub?: ReactNode; wide?: boolean; medium?: boolean; children: ReactNode; footer: ReactNode;
+}) {
+  wide ||= medium; // medium = a wide modal (close button, scrolling, sticky footer) at form width
   useEscape(open, onClose);
   if (!open) return null;
   return (
     <div className="a-overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="a-modal" role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
+      <div className={`a-modal${wide ? " wide" : ""}${medium ? " md" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="a-modal-head">
+          <div>
+            <h2>{title}</h2>
+            {sub && <div className="a-modal-sub">{sub}</div>}
+          </div>
+          {wide && <button type="button" className="a-icon-btn a-close" aria-label="Tutup" onClick={onClose}><X size={18} /></button>}
+        </header>
         {children}
         <footer>{footer}</footer>
       </div>

@@ -5,7 +5,7 @@ import pytest
 from app.audit.models import AuditEvent
 from app.core import clock
 from app.masters.models import EscortStaff
-from app.visits.models import Attendance
+from app.visits.models import Attendance, VisitDevice
 from tests.conftest import auth_header, make_user, make_visit
 
 NOW = datetime(2026, 10, 28, 3, 0, tzinfo=UTC)  # 10:00 WIB on 2026-10-28
@@ -163,6 +163,45 @@ def test_list_filters_status_and_date(client, db, pkl):
     make_visit(db, start_date=TODAY, status="APPROVED")
     body = client.get("/api/v1/visits", params={"status": "PENDING", "date": str(TODAY)}, headers=pkl).json()
     assert [x["id"] for x in body["items"]] == [a.id] and body["total"] == 1
+
+
+def test_list_rows_count_devices(client, db, pkl):
+    with_devices, plain = make_visit(db, start_date=TODAY), make_visit(db, start_date=TODAY)
+    db.add_all(
+        [
+            VisitDevice(visit_request_id=with_devices.id, type=t, brand="Dell", purpose="Konfigurasi")
+            for t in ("Laptop", "Switch")
+        ]
+    )
+    db.flush()
+    rows = {x["id"]: x["device_count"] for x in client.get("/api/v1/visits", headers=pkl).json()["items"]}
+    assert (rows[with_devices.id], rows[plain.id]) == (2, 0)
+
+
+def test_list_filters_date_range_and_presence(client, db, pkl):
+    def ids(**params):
+        return {x["id"] for x in client.get("/api/v1/visits", params=params, headers=pkl).json()["items"]}
+
+    def entry(v, out):
+        db.add(
+            Attendance(visit_request_id=v.id, checked_in_at=datetime(2026, 10, 28, 2, tzinfo=UTC), checked_out_at=out)
+        )
+        db.flush()
+
+    waiting = make_visit(db, start_date=TODAY, status="APPROVED")
+    inside = make_visit(db, start_date=date(2026, 10, 27), end_date=TODAY, status="APPROVED")
+    entry(inside, None)
+    left = make_visit(db, start_date=date(2026, 11, 2), status="APPROVED")
+    entry(left, datetime(2026, 10, 28, 3, tzinfo=UTC))
+    # overlap: the range 25-27 Oct catches the visit running 27-28 Oct only
+    assert ids(date_from="2026-10-25", date_to="2026-10-27") == {inside.id}
+    assert ids(date_from="2026-10-28") == {waiting.id, inside.id, left.id}
+    assert ids(date_to="2026-10-28") == {waiting.id, inside.id}
+    assert ids(status="APPROVED", presence="NONE") == {waiting.id}
+    assert ids(status="APPROVED", presence="IN") == {inside.id}  # inside now only, not those who left
+    assert ids(status="APPROVED", presence="OUT") == {left.id}
+    rows = client.get("/api/v1/visits", headers=pkl).json()["items"]
+    assert {x["id"]: x["presence"] for x in rows} == {waiting.id: "NONE", inside.id: "IN", left.id: "OUT"}
 
 
 def test_attendance_inside_and_left_today(client, db, pkl, escort):

@@ -1,0 +1,73 @@
+# Project status
+
+Last updated: 2026-11-15. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
+Demo: `https://demo-vms.app-cube.tech` runs 0.4.0 (see `deploy/README.md` → Demo instance).
+
+## Where it stands
+All five build steps are done, reviewed and on `main`:
+
+| Step | What | Ledger |
+|---|---|---|
+| 1 | Backend foundation (FastAPI, PostgreSQL, RBAC, visits, audit) | `superpowers/ledgers/2026-10-28-backend-foundation.md` |
+| 2 | Legacy import (`vms-import`) | `superpowers/ledgers/2026-10-28-legacy-import.md` |
+| 3 | Scanner agent + offline OCR | `superpowers/ledgers/2026-10-28-scanner-ocr.md` |
+| 4 | Kiosk and admin on the API | `superpowers/ledgers/2026-10-28-frontend-wiring.md` |
+| 5 | Deployment: Windows server, Ubuntu kiosks | `superpowers/ledgers/2026-11-09-deploy.md` |
+
+Each ledger lists every ruling, every review finding and every minor item deferred (35 in total).
+
+0.4.0 (on `dev`, details in `CHANGELOG.md`) adds:
+- The integration API for the building-floor VMS (`docs/integration-api.md`): options, image uploads, lookup and
+  visit registration, behind API keys, with one response envelope and its own docs page.
+- Daftarkan Tamu (employees register their guests in the admin).
+- Access Keys in the admin: kiosk tokens and API keys, with IP limits.
+- Rate limits, a scheduled cleanup of temporary images, and the caller's IP on every audit row.
+- Identity types as a table (`id_type_id` everywhere).
+- Server-side paging on every admin table, soft delete for users and Master Data.
+- The per-check-in report, the kiosk form rules, and "Seksi PERKASA" naming.
+
+Tests on 2026-11-15:
+- Backend: 311 unit tests passed. Agent: 13 passed. Ruff (lint and format) and pyright: clean.
+- Frontend: type check and production build clean (the project has no linter).
+- Migrations: upgrade to 0013 on a database filled with demo data, downgrade to 0005 (the demo's schema before this
+  release) and upgrade again, with no rows lost; 0012 was also run on a copy of the real dev data first (identity-type
+  counts unchanged).
+- Kiosk end-to-end smoke test: passed (8 checks). Admin end-to-end test (all pages, roles, Daftarkan Tamu, Access
+  Keys): passed (33 checks).
+- The real `deploy/demo/reseed.sh` against a scratch database: wiped, kept the identity types, reseeded.
+
+## Branches
+| Branch | Use |
+|---|---|
+| `main` | Released code. Change it only through a pull request |
+| `staging` | Reserved: the version under test on the site, before release |
+| `dev` | Day-to-day work; 0.4.0 is here, ready for a pull request to `main` |
+
+## Next steps
+**Needs the site or the hardware:**
+1. Run `deploy/server-windows/install.cmd` on the real Windows Server (Docker Desktop + WSL2, auto-logon).
+2. Run `deploy/kiosk-linux/install.sh` on a real Ubuntu kiosk.
+3. Do a real card scan on the Plustek D600 Plus, through the agent and the kiosk.
+4. Get a production TLS certificate, or stay on the local CA (`deploy/server-windows/README.md` §5).
+5. Give the building-floor VMS vendor `docs/integration-api.md` and an API key limited to their server's IP.
+
+**Waiting on data from the client:**
+- An NIP card sample, to check the NIP OCR template.
+- The 668 legacy visitor images missing from the backup zip.
+- A decision on the 53 visitor merges and the 1,319 visitors flagged "Perlu ditinjau". 310 of those have 18-digit
+  "KTP" numbers that look like NIP; staff can fix them in Pengunjung → Ubah data.
+
+**Not built yet:**
+- Kiosk passport camera screen (mockup P1).
+- Passport MRZ fix for the `>` character.
+- The admin and kiosk API still answer errors as FastAPI's `{"detail": ...}`; only the integration API uses the
+  envelope.
+
+**Before production:** migration `0012` rewrites every visitor row (about 11,958 on the real data): run the upgrade
+in a quiet moment, after a backup.
+
+## Resume locally
+See `README.md` → "Run everything locally (dev)". The dev database (`deploy/dev/compose.yml`, volume
+`deploy_vms-dev-db`) holds the **real imported legacy data**. Do not run UI tests against it. The end-to-end tests
+use their own databases, `vms_e2e` and `vms_e2e_admin`; stop the dev API (port 8000) and the scanner agent (8765)
+before running them.

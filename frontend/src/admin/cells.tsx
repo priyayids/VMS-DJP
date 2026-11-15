@@ -1,6 +1,7 @@
 // The only way a table renders a value. Every column uses exactly one of these; tables never style cells themselves.
 // Number and date columns also set `align: "right"` on their Column so the header lines up.
-import { activity, STATUS, type StatusCode } from "./labels";
+import type { Presence } from "../api/types";
+import { activity, PRESENCE, STATUS, type StatusCode } from "./labels";
 import { companyName, personName } from "./format";
 import { Badge, fmtAgo, fmtDate, fmtDateTime, fmtRange, fmtTime } from "./ui";
 
@@ -38,6 +39,12 @@ export function StatusCell({ status }: { status: StatusCode }) {
   const s = STATUS[status];
   if (s.attention) return <Badge tone={s.tone}>{s.label}</Badge>;
   return <span className="c-status"><i className={`c-dot ${s.tone}`} aria-hidden />{s.label}</span>;
+}
+
+/** Check-in state of a visit; a settled fact, so a dot rather than a badge. */
+export function PresenceCell({ presence }: { presence: Presence }) {
+  const p = PRESENCE[presence];
+  return <span className="c-status"><i className={`c-dot ${p.tone}`} aria-hidden />{p.label}</span>;
 }
 
 /** Audit-log action: muted icon and a readable label; sensitive actions in the warning colour. */

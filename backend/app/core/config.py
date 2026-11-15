@@ -13,12 +13,13 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://vms_app:vms_app@127.0.0.1:55432/vms"
     migration_database_url: str = "postgresql+psycopg://vms:vms@127.0.0.1:55432/vms"
     jwt_secret: str = Field(min_length=32)
-    jwt_ttl_minutes: int = 480
+    jwt_ttl_minutes: int = 240  # 4-hour staff session (no "Ingat saya")
     jwt_remember_days: int = 30  # "Ingat saya" on the admin login
     timezone: str = "Asia/Jakarta"
     version_file: Path = REPO_ROOT / "VERSION"
     skip_schema_guard: bool = False
     max_body_bytes: int = 8 * 1024 * 1024  # two ID images as base64 plus a face photo fit well below this
+    integration_docs: bool = True  # /api/integration/docs for the vendor's developers; false hides it in production
     media_dir: Path = REPO_ROOT / "media"  # ID cards and photos; a Docker volume in production
 
 

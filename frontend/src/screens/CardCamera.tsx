@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff } from "lucide-react";
+import { Camera, CameraOff, SwitchCamera } from "lucide-react";
 import { useT } from "../i18n";
+import { cameraIds, nextCamera, openCamera } from "../camera";
 
 type CamState = "starting" | "live" | "unavailable";
 
@@ -10,24 +11,27 @@ export function CardCamera({ onCapture, busy }: { onCapture: (jpegBase64: string
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [cam, setCam] = useState<CamState>("starting");
+  const [ids, setIds] = useState<string[]>([]);
+  const [device, setDevice] = useState<string | undefined>(undefined); // undefined: the remembered/default camera
 
   useEffect(() => {
     let alive = true;
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 1920, height: 1080 } })
-      .then((s) => {
+    if (!navigator.mediaDevices) return setCam("unavailable");
+    setCam("starting");
+    openCamera("card", device)
+      .then(async (s) => {
         if (!alive) return s.getTracks().forEach((tr) => tr.stop());
         stream.current = s;
         if (video.current) video.current.srcObject = s;
         setCam("live");
+        setIds(await cameraIds());
       })
       .catch(() => alive && setCam("unavailable"));
-    if (!navigator.mediaDevices) setCam("unavailable");
     return () => {
       alive = false;
       stream.current?.getTracks().forEach((tr) => tr.stop()); // the camera never stays on after this screen
     };
-  }, []);
+  }, [device]);
 
   const capture = () => {
     const v = video.current!;
@@ -52,9 +56,16 @@ export function CardCamera({ onCapture, busy }: { onCapture: (jpegBase64: string
         <video ref={video} autoPlay playsInline muted />
         <div className="card-frame" />
       </div>
-      <button className="btn shutter" disabled={cam !== "live" || busy} onClick={capture}>
-        <Camera size={40} /> {t("scan.capture")}
-      </button>
+      <div className="cam-actions">
+        {ids.length > 1 && (
+          <button className="btn ghost cam-switch" disabled={cam !== "live" || busy} onClick={() => setDevice(nextCamera("card", ids, stream.current))}>
+            <SwitchCamera size={32} /> {t("camera.switch")}
+          </button>
+        )}
+        <button className="btn shutter" disabled={cam !== "live" || busy} onClick={capture}>
+          <Camera size={40} /> {t("scan.capture")}
+        </button>
+      </div>
     </div>
   );
 }

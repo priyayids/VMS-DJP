@@ -11,6 +11,18 @@ import { bootstrapKioskToken } from "./api/kiosk";
 
 bootstrapKioskToken();
 
+// Browsers open a date picker only from its small calendar icon; open it from a click anywhere on the field.
+document.addEventListener("click", (e) => {
+  const el = e.target;
+  if (el instanceof HTMLInputElement && el.type === "date" && !el.disabled && !el.readOnly) {
+    try {
+      el.showPicker();
+    } catch {
+      // already open, or the browser refuses (no user gesture): the field still works by typing
+    }
+  }
+});
+
 // Admin is a separate chunk so the kiosk never downloads backoffice code.
 const AdminApp = lazy(() => import("./admin/AdminApp"));
 

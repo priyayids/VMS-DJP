@@ -1,15 +1,14 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Index, String, func, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, Index, String, func, select, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column, object_session
 
 from app.core.db import Base, Timestamps
 
-ID_TYPES = ("KTP", "SIM", "NIP", "PASPOR", "LAINNYA")
 DOC_KINDS = ("ID_CARD", "FACE_PHOTO")
-DOC_SOURCES = ("SCANNER", "CAMERA", "LEGACY", "MANUAL")
+DOC_SOURCES = ("SCANNER", "CAMERA", "LEGACY", "MANUAL", "UPLOAD")  # UPLOAD: file from the employee registration
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -26,13 +25,35 @@ class Company(Timestamps, Base):
     normalized_name: Mapped[str] = mapped_column(String(255), unique=True)
 
 
+class IdType(Base):
+    """Identity types, referenced by id everywhere. `code` is for the program only (number rules, card reading, the
+    kiosk's own texts) and is never sent by the APIs, except to the kiosk in /kiosk/options. Seeded by migration
+    0012; there is no admin screen: a new type would need its own rule and card reader in code."""
+
+    __tablename__ = "id_type"
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    code: Mapped[str] = mapped_column(String(10), unique=True)
+    name: Mapped[str] = mapped_column(String(50))
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+def id_type_codes(db: Session) -> dict[int, str]:
+    """id → code, read once per session (the table only changes by migration)."""
+    if "id_type_codes" not in db.info:
+        db.info["id_type_codes"] = {i: c for i, c in db.execute(select(IdType.id, IdType.code))}
+    return db.info["id_type_codes"]
+
+
+def id_type_id(db: Session, code: str) -> int:
+    return next(i for i, c in id_type_codes(db).items() if c == code)
+
+
 class Visitor(Timestamps, Base):
     __tablename__ = "visitor"
     __table_args__ = (
-        CheckConstraint(_in("id_type", ID_TYPES), name="ck_visitor_id_type"),
         Index(
             "uq_visitor_live_id",
-            "id_type",
+            "id_type_id",
             "id_number",
             unique=True,
             postgresql_where=text("id_number IS NOT NULL AND deleted_at IS NULL"),
@@ -41,15 +62,22 @@ class Visitor(Timestamps, Base):
         Index("ix_visitor_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
     )
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    id_type: Mapped[str] = mapped_column(String(10))
+    id_type_id: Mapped[int] = mapped_column(ForeignKey("id_type.id"))
     id_number: Mapped[str | None] = mapped_column(String(50))
     name: Mapped[str] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(30))
     email: Mapped[str | None] = mapped_column(String(255))
-    company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"), index=True)
     needs_review: Mapped[bool] = mapped_column(default=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     legacy_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+
+    @property
+    def id_type(self) -> str:
+        """The type's code, for the number rules and masking (never sent by the APIs)."""
+        db = object_session(self)
+        assert db is not None, "visitor must belong to a session"
+        return id_type_codes(db)[self.id_type_id]
 
 
 class VisitorDocument(Timestamps, Base):
@@ -61,7 +89,7 @@ class VisitorDocument(Timestamps, Base):
     )
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visitor_id: Mapped[int] = mapped_column(ForeignKey("visitor.id"))
-    visit_request_id: Mapped[int | None] = mapped_column(ForeignKey("visit_request.id"))
+    visit_request_id: Mapped[int | None] = mapped_column(ForeignKey("visit_request.id"), index=True)
     kind: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(20))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)

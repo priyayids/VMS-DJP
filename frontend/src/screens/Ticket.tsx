@@ -3,12 +3,7 @@ import { useT } from "../i18n";
 import { useFlow } from "../flow";
 import { Shell } from "../ui";
 
-const SECONDS = 30;
-const STEPS = [
-  ["ticket.step1", "ticket.step1.sub"],
-  ["ticket.step2", "ticket.step2.sub"],
-  ["ticket.step3", "ticket.step3.sub"],
-] as const;
+const SECONDS = 10; // then back to the screensaver for the next visitor
 
 export function Ticket() {
   const t = useT();
@@ -25,7 +20,6 @@ export function Ticket() {
     <Shell
       screen="ticket"
       title={t("ticket.title")}
-      sub={t("ticket.sub")}
       footer={
         <>
           <div className="tk-timer">
@@ -39,20 +33,6 @@ export function Ticket() {
       <section className="card tk" aria-label={t("ticket.label")}>
         <span>{t("ticket.label")}</span>
         <b>{ticket}</b>
-      </section>
-      <section className="card">
-        <h2 className="tk-h">{t("ticket.next")}</h2>
-        <ol className="tk-steps">
-          {STEPS.map(([title, sub], i) => (
-            <li key={title}>
-              <span aria-hidden="true">{i + 1}</span>
-              <div>
-                <b>{t(title)}</b>
-                <p>{t(sub)}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
       </section>
     </Shell>
   );

@@ -1,7 +1,7 @@
 from app.audit.models import AuditEvent
 from app.visitors.models import Company
 from app.visitors.router import resolve_company
-from tests.conftest import auth_header, make_user, make_visit, make_visitor
+from tests.conftest import auth_header, make_user, make_visit, make_visitor, with_type_id
 
 NIK = "3174012345670001"
 
@@ -67,7 +67,7 @@ def edit_body(**kw):
         "id_type": "KTP",
         "id_number": NIK,
     }
-    return body | kw
+    return with_type_id(body | kw)
 
 
 def test_edit_audit_has_field_names_not_values(client, db):
@@ -113,10 +113,10 @@ def test_resolve_company_reuses_normalized(db):
 
 
 def test_edit_without_id_fields_keeps_the_number(client, db):
-    """Seksi PKL may edit contact data without the right to see the full NIK."""
+    """Seksi PERKASA may edit contact data without the right to see the full NIK."""
     v = visitor_with_nik(db)
     body = edit_body(phone="0811 2222 3333")
-    del body["id_type"], body["id_number"]
+    del body["id_type_id"], body["id_number"]
     r = client.put(f"/api/v1/visitors/{v.id}", headers=auth_header(make_user(db, "SEKSI_PKL")), json=body)
     assert r.status_code == 200
     db.refresh(v)
@@ -144,7 +144,7 @@ def test_edit_clears_review_only_when_the_number_is_valid(client, db):
     bad = visitor_with_nik(db, nik="12345", needs_review=True)
     h = auth_header(make_user(db, "SEKSI_PKL"))
     contact_only = edit_body()
-    del contact_only["id_type"], contact_only["id_number"]
+    del contact_only["id_type_id"], contact_only["id_number"]
     assert client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=contact_only).json()["needs_review"] is True
     fixed = client.put(f"/api/v1/visitors/{bad.id}", headers=h, json=edit_body()).json()
     assert fixed["needs_review"] is False and fixed["review"] is None

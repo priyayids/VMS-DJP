@@ -9,9 +9,7 @@ import type { Me } from "../api/types";
 import { personName } from "./format";
 import { roleLabel } from "./labels";
 import { useBlobUrl } from "./blob";
-import { Avatar, Button, Field, Modal, fmtDateTime, fmtTime, useToast } from "./ui";
-
-const isToday = (s: string) => new Date(s).toDateString() === new Date().toDateString();
+import { Avatar, Button, Field, Modal, PasswordInput, useToast } from "./ui";
 
 /** The real photo when there is one; otherwise a neutral person icon, never coloured initials. */
 const Photo = ({ url, size }: { url: string | null; size: number }) => (
@@ -54,10 +52,7 @@ export function AccountMenu({ user, onUser, onLogout }: { user: Me; onUser: (u: 
             <div><b>{personName(user.name)}</b><span>@{user.username}</span></div>
           </div>
           <dl className="a-account-meta">
-            <dt>Peran</dt><dd>{roleLabel(user.role_code)}</dd>
-            {user.last_login_at && (
-              <><dt>Sesi</dt><dd><i className="c-dot success" aria-hidden />Login {isToday(user.last_login_at) ? `hari ini, ${fmtTime(user.last_login_at)}` : fmtDateTime(user.last_login_at)}</dd></>
-            )}
+            <dt>Role</dt><dd>{roleLabel(user.role_code)}</dd>
           </dl>
           <button role="menuitem" onClick={() => pick("profile")}><UserRound size={16} /> Profil saya</button>
           <button role="menuitem" onClick={() => pick("password")}><KeyRound size={16} /> Ubah kata sandi</button>
@@ -129,7 +124,7 @@ function ProfileDialog({ open, user, photo, onUser, onClose }: { open: boolean; 
       <dl className="a-profile-kv">
         <dt>Nama</dt><dd>{user.name}</dd>
         <dt>Username</dt><dd>@{user.username}</dd>
-        <dt>Peran</dt><dd>{roleLabel(user.role_code)}</dd>
+        <dt>Role</dt><dd>{roleLabel(user.role_code)}</dd>
       </dl>
     </Modal>
   );
@@ -169,13 +164,13 @@ function PasswordDialog({ open, onClose }: { open: boolean; onClose: () => void 
       footer={<><Button onClick={close}>Batal</Button><Button kind="primary" disabled={busy || !current || !next} onClick={save}>Simpan</Button></>}>
       <div className="a-form">
         <Field label="Kata sandi saat ini">
-          <input className="a-input" type="password" autoComplete="current-password" value={current} onChange={(e) => { setCurrent(e.target.value); setError(""); }} />
+          <PasswordInput autoComplete="current-password" value={current} onChange={(e) => { setCurrent(e.target.value); setError(""); }} />
         </Field>
         <Field label="Kata sandi baru" hint="Minimal 10 karakter.">
-          <input className="a-input" type="password" autoComplete="new-password" value={next} onChange={(e) => { setNext(e.target.value); setError(""); }} />
+          <PasswordInput autoComplete="new-password" value={next} onChange={(e) => { setNext(e.target.value); setError(""); }} />
         </Field>
         <Field label="Ulangi kata sandi baru">
-          <input className="a-input" type="password" autoComplete="new-password" value={again} onChange={(e) => { setAgain(e.target.value); setError(""); }} />
+          <PasswordInput autoComplete="new-password" value={again} onChange={(e) => { setAgain(e.target.value); setError(""); }} />
         </Field>
         {error && <p className="a-error block" role="alert">{error}</p>}
       </div>

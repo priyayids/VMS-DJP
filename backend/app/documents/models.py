@@ -18,7 +18,7 @@ class PendingDocument(Timestamps, Base):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     token: Mapped[str] = mapped_column(String(64), unique=True)
     kiosk_id: Mapped[int] = mapped_column(ForeignKey("kiosk_device.id"))
-    id_type: Mapped[str] = mapped_column(String(10))
+    id_type_id: Mapped[int] = mapped_column(ForeignKey("id_type.id"))
     source: Mapped[str] = mapped_column(String(10))
     sha256: Mapped[str] = mapped_column(String(64))
     storage_key: Mapped[str] = mapped_column(String(255))

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -32,15 +32,10 @@ class MasterIn(BaseModel):
         return v.strip()
 
 
-class MasterUpdate(MasterIn):
-    active: bool
-
-
 class MasterOut(BaseModel):
     id: int
     name: str
     description: str | None
-    active: bool
     sort_order: int
 
 
@@ -50,11 +45,15 @@ def model_for(kind: str) -> type[MasterItem]:
     return MASTER_KINDS[kind]
 
 
-def active_items(db: Session, model: type[MasterItem], include_inactive: bool = False) -> list[MasterItem]:
-    q = db.query(model)
-    if not include_inactive:
-        q = q.filter(model.active)
-    return q.order_by(model.sort_order, model.name).all()
+def active_items(db: Session, model: type[MasterItem]) -> list[MasterItem]:
+    return db.query(model).filter(model.active).order_by(model.sort_order, model.name).all()
+
+
+def live_item(db: Session, kind: str, item_id: int) -> MasterItem:
+    item = db.get(model_for(kind), item_id)
+    if item is None or not item.active:
+        raise HTTPException(404, "not_found")
+    return item
 
 
 def out(item: MasterItem) -> MasterOut:
@@ -62,8 +61,8 @@ def out(item: MasterItem) -> MasterOut:
 
 
 @router.get("/{kind}", dependencies=[Depends(current_staff)])
-def list_items(kind: str, include_inactive: bool = False, db: Session = Depends(get_db)) -> list[MasterOut]:
-    return [out(i) for i in active_items(db, model_for(kind), include_inactive)]
+def list_items(kind: str, db: Session = Depends(get_db)) -> list[MasterOut]:
+    return [out(i) for i in active_items(db, model_for(kind))]
 
 
 @router.post("/{kind}", status_code=201)
@@ -84,13 +83,11 @@ def create_item(
 def update_item(
     kind: str,
     item_id: int,
-    body: MasterUpdate,
+    body: MasterIn,
     staff: Staff = Depends(require("master.manage")),
     db: Session = Depends(get_db),
 ) -> MasterOut:
-    item = db.get(model_for(kind), item_id)
-    if item is None:
-        raise HTTPException(404, "not_found")
+    item = live_item(db, kind, item_id)
     changed = [f for f, v in body.model_dump().items() if getattr(item, f) != v]
     for f, v in body.model_dump().items():
         setattr(item, f, v)
@@ -104,3 +101,17 @@ def update_item(
     )
     db.commit()
     return out(item)
+
+
+@router.delete("/{kind}/{item_id}", status_code=204)
+def delete_item(
+    kind: str, item_id: int, staff: Staff = Depends(require("master.manage")), db: Session = Depends(get_db)
+) -> Response:
+    """Soft delete: gone from admin and kiosk; visits and reports still show the name."""
+    item = live_item(db, kind, item_id)
+    item.active = False
+    record(
+        db, action="DELETE", entity_type=f"master:{kind}", entity_id=item.id, staff=staff, detail={"name": item.name}
+    )
+    db.commit()
+    return Response(status_code=204)

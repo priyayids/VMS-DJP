@@ -8,7 +8,7 @@ const MESSAGES: Record<string, string> = {
   wrong_password: "Kata sandi saat ini salah.",
   invalid_token: "Sesi berakhir. Silakan masuk kembali.",
   user_inactive: "Akun dinonaktifkan.",
-  forbidden: "Anda tidak memiliki izin untuk tindakan ini.",
+  forbidden: "Anda tidak memiliki permission untuk tindakan ini.",
   not_found: "Data tidak ditemukan.",
   ticket_not_found: "Nomor tiket tidak ditemukan.",
   invalid_status: "Status kunjungan sudah berubah. Muat ulang halaman.",
@@ -20,14 +20,17 @@ const MESSAGES: Record<string, string> = {
   visitor_exists: "Nomor identitas sudah dipakai pengunjung lain.",
   username_taken: "Nama pengguna sudah dipakai.",
   last_admin: "Tidak bisa: ini Super Administrator aktif terakhir.",
-  system_role_locked: "Peran sistem harus tetap dapat mengelola pengguna dan peran.",
+  self_delete: "Tidak dapat menghapus akun sendiri.",
+  system_role_locked: "Role sistem harus tetap dapat mengelola pengguna dan role.",
   system_role_required: "Hanya Super Administrator yang dapat melakukan ini.",
   cannot_grant_unheld: "Anda tidak dapat memberikan izin yang tidak Anda miliki.",
-  role_code_taken: "Kode peran sudah dipakai.",
+  role_code_taken: "Kode role sudah dipakai.",
   no_devices: "Kunjungan ini tidak membawa perangkat.",
   invalid_document: "Foto identitas sudah kedaluwarsa. Silakan pindai ulang.",
   invalid_image: "Gambar tidak dapat dibaca.",
   image_too_large: "Gambar terlalu besar.",
+  too_many_attempts: "Terlalu banyak percobaan masuk yang gagal. Coba lagi dalam 15 menit.",
+  rate_limited: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
 };
 
 export function errorMessage(e: unknown): string {

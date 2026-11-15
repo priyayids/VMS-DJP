@@ -1,39 +1,41 @@
 import { useState } from "react";
-import { Eye, IdCard, Pencil } from "lucide-react";
+import { AlertTriangle, Eye, FileText, Pencil } from "lucide-react";
 import * as api from "../../api/admin";
 import { errorMessage } from "../../api/errors";
-import type { IdType, VisitorOut } from "../../api/types";
+import type { VisitorOut } from "../../api/types";
 import { DateCell, EmptyCell, EntityCell, NumberCell, StatusCell, TextCell } from "../cells";
 import { companyName, personName } from "../format";
-import { ID_FORMAT, ID_LABEL } from "../labels";
 import { useAuth } from "../AdminApp";
-import { useBlobUrl } from "../blob";
+import { VisitorMedia } from "../VisitorMedia";
 import { useLoad } from "../useLoad";
-import { Button, Card, Drawer, FacePhoto, Field, fmtRange, KV, PageHeader, SearchInput, Table, useToast } from "../ui";
+import { RequestModal } from "./Requests";
+import { Button, Card, Drawer, Field, fmtRange, Modal, PageHeader, SearchInput, Table, usePaging, useToast } from "../ui";
 
 export function Visitors() {
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const [editing, setEditing] = useState<VisitorOut | null>(null);
-  // shortcut: shows the 200 most recent matches; search (name, company, exact ID number) narrows it down
-  const { data, error, reload } = useLoad(() => api.visitors({ q, limit: 200 }), [q]);
+  const pg = usePaging("visitors", 10, [q]);
+  const { data, error, reload } = useLoad(() => api.visitors({ q, limit: pg.limit, offset: pg.offset }), [q, pg.limit, pg.offset]);
 
   return (
     <>
-      <PageHeader title="Pengunjung" sub="Data orang yang pernah mendaftar. Nomor identitas disamarkan." />
+      <PageHeader title="Pengunjung" sub="Data pengunjung dan riwayat kunjungannya." />
       <Card pad={false}>
         <div className="a-toolbar">
-          <span className="a-muted">{data ? `${data.total} pengunjung` : ""}</span>
+          <span className="a-muted">{data ? `${data.total.toLocaleString("id-ID")} pengunjung` : ""}</span>
           <SearchInput value={q} onChange={setQ} placeholder="Cari nama, instansi, atau nomor identitas lengkap…" />
         </div>
         {error && <p className="a-error block">{error}</p>}
         <Table
           rows={data?.items ?? []}
+          paging={pg}
+          total={data?.total ?? 0}
           onRowClick={(v) => setOpenId(v.id)}
           selectedId={openId}
           columns={[
             { key: "n", header: "Nama", render: (v) => <EntityCell name={v.name} sub={v.email} /> },
-            { key: "i", header: "Identitas", render: (v) => <TextCell value={`${ID_LABEL[v.id_type]} ${v.id_number_masked}`} mono /> },
+            { key: "i", header: "Identitas", render: (v) => <TextCell value={`${v.id_type_name} ${v.id_number_masked}`} mono /> },
             { key: "r", header: "Tinjauan", width: 140, render: (v) => (v.needs_review ? <StatusCell status="NEEDS_REVIEW" /> : <EmptyCell />) },
             { key: "c", header: "Instansi", render: (v) => <TextCell value={v.company?.name} kind="company" /> },
             { key: "p", header: "No. HP", render: (v) => <TextCell value={v.phone} /> },
@@ -42,23 +44,18 @@ export function Visitors() {
           ]}
         />
       </Card>
-      {openId && <VisitorDrawer key={openId} id={openId} onClose={() => setOpenId(null)} onEdit={(v) => { setOpenId(null); setEditing(v); }} />}
+      {openId && <VisitorModal key={openId} id={openId} onClose={() => setOpenId(null)} onEdit={(v) => { setOpenId(null); setEditing(v); }} />}
       {editing && <VisitorForm key={editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </>
   );
 }
 
-function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (v: VisitorOut) => void }) {
+function VisitorModal({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (v: VisitorOut) => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const { data: v } = useLoad(() => api.visitorDetail(id), [id]);
-  const { data: docs } = useLoad(() => api.documents(id), [id]);
+  const { data: v, reload } = useLoad(() => api.visitorDetail(id), [id]);
   const [nik, setNik] = useState<string | null>(null);
-  const [showCard, setShowCard] = useState(false);
-  const face = docs?.find((d) => d.kind === "FACE_PHOTO");
-  const card = docs?.find((d) => d.kind === "ID_CARD");
-  const faceUrl = useBlobUrl(face ? api.documentPath(face.id) : null);
-  const cardUrl = useBlobUrl(card && showCard ? api.documentPath(card.id) : null);
+  const [visitId, setVisitId] = useState<number | null>(null); // a history row opened on top, as in Persetujuan
   if (!v) return null;
 
   const reveal = async () => {
@@ -70,54 +67,62 @@ function VisitorDrawer({ id, onClose, onEdit }: { id: number; onClose: () => voi
   };
 
   return (
-    <Drawer open onClose={onClose} title={personName(v.name)} sub={v.company && companyName(v.company.name)}
-      footer={can("visitor.edit") ? <Button kind="navy" icon={<Pencil size={16} />} onClick={() => onEdit(v)}>Ubah data</Button> : <Button onClick={onClose}>Tutup</Button>}>
-      <div className="a-visitor-head">
-        <FacePhoto name={personName(v.name)} photo={faceUrl} size={96} />
-        <div className="a-stats-inline compact">
-          <div><b>{v.visit_count}</b><span>Pendaftaran</span></div>
-        </div>
-      </div>
-      <Card>
-        <KV k={ID_LABEL[v.id_type]}>
-          <span className="a-row tight">
-            <code className="a-mono">{nik ?? v.id_number_masked}</code>
-            {can("visitor.view_id") && !nik && <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>}
-          </span>
-        </KV>
-        <KV k="No. HP">{v.phone}</KV>
-        <KV k="Email">{v.email}</KV>
-      </Card>
-      {v.review && (
-        <div className="a-review" role="note">
-          <b>Perlu ditinjau: {v.review.field === "name" ? "nama" : `nomor ${ID_LABEL[v.id_type]}`}</b>
-          <p>{v.review.problem}</p>
-          {v.review.expected && <p>Format yang benar: <strong>{v.review.expected}</strong>.</p>}
-          <p className="a-muted">
-            {v.review.field === "name"
-              ? "Perbaiki lewat Ubah data. Tanda ini hilang setelah data disimpan."
-              : "Cocokkan dengan kartu asli pengunjung, lalu isi nomor yang benar lewat Ubah data → Ganti nomor identitas. Tanda ini hilang setelah nomor yang sesuai format disimpan."}
-          </p>
-        </div>
-      )}
-      {card && can("visitor.view_id") && (
-        <Card title={<span className="a-row tight"><IdCard size={18} /> Kartu identitas terakhir</span>}>
-          {cardUrl ? <img className="a-idcard-img" src={cardUrl} alt="Kartu identitas" />
-            : <Button small icon={<Eye size={16} />} onClick={() => setShowCard(true)}>Lihat (tercatat di log)</Button>}
-        </Card>
-      )}
-      <Card title="Riwayat pendaftaran" pad={false}>
-        <ul className="a-list">
-          {v.visits.map((r) => (
-            <li key={r.id} className="static">
-              <code className="a-ticket">{r.ticket_code}</code>
-              <div><b>{fmtRange(r.start_date, r.end_date)}</b></div>
-              <StatusCell status={r.status} />
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </Drawer>
+    <>
+      <Modal open wide onClose={onClose} title={personName(v.name)}
+        sub={<>{v.needs_review ? <StatusCell status="NEEDS_REVIEW" /> : null}<span>{v.company ? companyName(v.company.name) : "Tanpa instansi"}</span></>}
+        footer={<>
+          <Button onClick={onClose}>Tutup</Button>
+          {can("visitor.edit") && <Button kind="navy" icon={<Pencil size={16} />} onClick={() => onEdit(v)}>Ubah data</Button>}
+        </>}>
+        {v.review && (
+          <div className="a-visit-note warn" role="note">
+            <AlertTriangle size={22} />
+            <div>
+              <b>Perlu ditinjau: {v.review.field === "name" ? "nama" : `nomor ${v.id_type_name}`}</b>
+              <span>
+                {v.review.problem}
+                {v.review.expected && <> Format yang benar: <strong>{v.review.expected}</strong>.</>}{" "}
+                {v.review.field === "name"
+                  ? "Perbaiki lewat Ubah data. Tanda ini hilang setelah data disimpan."
+                  : "Cocokkan dengan kartu asli pengunjung, lalu isi nomor yang benar lewat Ubah data → Ganti nomor identitas. Tanda ini hilang setelah nomor yang sesuai format disimpan."}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <VisitorMedia visitorId={v.id} name={personName(v.name)} />
+
+        <dl className="a-visit-facts">
+          <div>
+            <dt>{v.id_type_name}</dt>
+            <dd className="a-row tight wrap">
+              <code className="a-mono">{nik ?? v.id_number_masked}</code>
+              {can("visitor.view_id") && !nik && <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>}
+            </dd>
+          </div>
+          <div><dt>Jumlah kunjungan</dt><dd>{v.visit_count.toLocaleString("id-ID")}</dd></div>
+          <div><dt>No. HP</dt><dd>{v.phone || "—"}</dd></div>
+          <div><dt>Email</dt><dd>{v.email || "—"}</dd></div>
+        </dl>
+
+        <section className="a-visit-block">
+          <header><span>Riwayat pendaftaran</span></header>
+          {v.visits.length === 0 ? <p className="a-empty-sm">Belum ada pendaftaran.</p> : (
+            <ul className="a-list">
+              {v.visits.map((r) => (
+                <li key={r.id} className="static">
+                  <code className="a-ticket">{r.ticket_code}</code>
+                  <div><b>{fmtRange(r.start_date, r.end_date)}</b></div>
+                  <StatusCell status={r.status} />
+                  <Button small icon={<FileText size={14} />} aria-label={`Detail kunjungan ${r.ticket_code}`} onClick={() => setVisitId(r.id)}>Detail</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </Modal>
+      {visitId && <RequestModal key={visitId} id={visitId} onClose={() => setVisitId(null)} onChanged={reload} />}
+    </>
   );
 }
 
@@ -125,7 +130,9 @@ function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClo
   const toast = useToast();
   const [f, setF] = useState({ name: initial.name, phone: initial.phone ?? "", email: initial.email ?? "", company: initial.company?.name ?? "" });
   const [changeId, setChangeId] = useState(initial.review?.field === "id_number"); // a bad number is the thing to fix
-  const [idType, setIdType] = useState<IdType>(initial.id_type);
+  const { data: types } = useLoad(api.idTypes);
+  const [idType, setIdType] = useState(initial.id_type_id);
+  const rule = types?.find((t) => t.id === idType);
   const [idNumber, setIdNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
@@ -136,7 +143,7 @@ function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClo
     try {
       await api.editVisitor(initial.id, {
         name: f.name.trim().toUpperCase(), phone: f.phone, email: f.email, company_name: f.company,
-        ...(changeId ? { id_type: idType, id_number: idNumber } : {}),
+        ...(changeId ? { id_type_id: idType, id_number: idNumber } : {}),
       });
       toast("Perubahan disimpan");
       onSaved();
@@ -159,11 +166,11 @@ function VisitorForm({ initial, onClose, onSaved }: { initial: VisitorOut; onClo
         {changeId ? (
           <>
             <Field label="Jenis identitas">
-              <select className="a-input" value={idType} onChange={(e) => setIdType(e.target.value as IdType)}>
-                {Object.entries(ID_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              <select className="a-input" value={idType} onChange={(e) => setIdType(Number(e.target.value))}>
+                {types?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </Field>
-            <Field label="Nomor identitas baru" hint={`Format: ${ID_FORMAT[idType]}`}><input className="a-input a-mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} /></Field>
+            <Field label="Nomor identitas baru" hint={rule ? `Format: ${rule.format}` : undefined}><input className="a-input a-mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} /></Field>
           </>
         ) : (
           <button className="a-link" onClick={() => setChangeId(true)}>Ganti nomor identitas</button>

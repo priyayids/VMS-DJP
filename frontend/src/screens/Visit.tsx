@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { FileText, Handshake, MessageCircle, Plus, Wrench } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
-import { Chip, ErrorText, Field, NavFooter, OptionCard, Req, Shell } from "../ui";
+import { Chip, ErrorText, Field, NavFooter, Req, Select, Shell } from "../ui";
 import { useOptions } from "../kioskData";
-import { hasErrors, visitErrors } from "../validation";
+import { hasErrors, MAX, visitErrors } from "../validation";
 import { today } from "../types";
 
-const ICONS = [Handshake, Wrench, FileText, MessageCircle];
+// "Lainnya" / "Lain-lain" is the fallback: always last, whatever the Master Data order (stable sort keeps the rest).
+const isOther = (name: string) => /^lain(nya|-lain| lain)?$/i.test(name.trim());
+const lastIfOther = <T extends { name: string }>(items: T[]) => [...items].sort((a, b) => Number(isOther(a.name)) - Number(isOther(b.name)));
 
 export function Visit() {
   const t = useT();
@@ -26,25 +28,11 @@ export function Visit() {
 
   return (
     <Shell screen="visit" title={t("visit.title")} footer={<NavFooter onNext={submit} />}>
-      <section>
-        <h2 className="label">{t("visit.purpose")} <Req /></h2>
-        <div className="grid2">
-          {purposes.map((p, i) => {
-            const Icon = ICONS[i % ICONS.length];
-            return (
-              <OptionCard
-                key={p.id}
-                on={draft.purposeId === String(p.id)}
-                onClick={() => update({ purposeId: String(p.id) })}
-                icon={<Icon size={36} strokeWidth={1.8} />}
-                title={p.name}
-                hint={p.description ?? undefined}
-              />
-            );
-          })}
-        </div>
-        <ErrorText code={errors.purposeId} />
-      </section>
+      {/* A dropdown, as staff asked: 17 cards took most of the screen */}
+      <Field required label={t("visit.purpose")} error={errors.purposeId}>
+        <Select value={draft.purposeId} onChange={(v) => update({ purposeId: v })} placeholder={t("visit.choosePurpose")}
+          options={lastIfOther(purposes).map((p) => ({ value: String(p.id), label: p.name }))} />
+      </Field>
 
       <section>
         <h2 className="label">{t("visit.floor")} <Req /></h2>
@@ -92,12 +80,13 @@ export function Visit() {
         )}
       </section>
 
-      <Field required label={t("visit.details")} error={errors.details}>
+      <Field required label={t("visit.details")} error={errors.details} count={{ used: draft.details.length, max: MAX.details }}>
         <textarea
           className="input area"
           rows={2}
           placeholder={t("visit.detailsPh")}
           value={draft.details}
+          maxLength={MAX.details}
           onChange={(e) => update({ details: e.target.value })}
         />
       </Field>
@@ -105,7 +94,7 @@ export function Visit() {
       {showDoc ? (
         <div className="reveal">
           <Field label={t("visit.doc")}>
-            <input className="input" value={draft.docNumber} onChange={(e) => update({ docNumber: e.target.value })} />
+            <input className="input" value={draft.docNumber} maxLength={MAX.docNumber} onChange={(e) => update({ docNumber: e.target.value })} />
           </Field>
         </div>
       ) : (

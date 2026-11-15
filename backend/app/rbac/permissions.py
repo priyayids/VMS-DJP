@@ -2,6 +2,7 @@ PERMISSIONS: tuple[str, ...] = (
     "visit.approve",
     "visit.checkin",
     "visit.checkout",
+    "visit.invite",  # register a guest from the admin (employee registration)
     "visitor.edit",
     "visitor.view_id",
     "master.manage",
@@ -14,7 +15,10 @@ PERMISSIONS: tuple[str, ...] = (
 # code -> (name, default grants). Seeding only adds what is missing; it never revokes an admin's change.
 DEFAULT_ROLES: dict[str, tuple[str, set[str]]] = {
     "SUPER_ADMIN": ("Super Administrator", set(PERMISSIONS)),
-    "SEKSI_PKL": ("Seksi PKL", {"visit.approve", "visit.checkin", "visit.checkout", "visitor.edit", "report.export"}),
+    "SEKSI_PKL": (
+        "Seksi PERKASA",
+        {"visit.approve", "visit.checkin", "visit.checkout", "visitor.edit", "report.export"},
+    ),
     "SECURITY": ("Security", {"visit.checkin", "visit.checkout"}),
 }
 

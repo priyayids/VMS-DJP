@@ -3,7 +3,7 @@ import secrets
 from datetime import datetime
 from pathlib import PurePosixPath
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.deps import Staff, current_staff, load_staff
 from app.auth.security import DUMMY_HASH, hash_password, issue_token, needs_rehash, verify_password
-from app.core import clock
+from app.core import clock, ratelimit
 from app.core.db import get_db
 from app.documents import storage
 from app.users.models import AppUser
@@ -57,9 +57,20 @@ def user_out(s: Staff) -> UserOut:
     )
 
 
+LOGIN_WINDOW = 15 * 60
+LOGIN_FAILS_PER_USER = 5  # per username + IP: slows password guessing on one account
+LOGIN_FAILS_PER_IP = 30  # per IP over all usernames: slows trying one password on many accounts
+
+
 @router.post("/login")
-def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
-    user = db.query(AppUser).filter(func.lower(AppUser.username) == body.username.strip().lower()).one_or_none()
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)) -> LoginOut:
+    name = body.username.strip().lower()
+    ip = request.client.host if request.client else "-"  # the real client: uvicorn trusts the proxy's X-Forwarded-For
+    user_key, ip_key = f"login:{name[:100]}:{ip}", f"login-ip:{ip}"
+    ratelimit.blocked(user_key, LOGIN_FAILS_PER_USER, LOGIN_WINDOW, "too_many_attempts")
+    ratelimit.blocked(ip_key, LOGIN_FAILS_PER_IP, LOGIN_WINDOW, "too_many_attempts")
+    username = func.lower(AppUser.username) == name
+    user = db.query(AppUser).filter(username, AppUser.active).one_or_none()
     ok = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
     if not (user and ok and user.active):
         record(
@@ -70,7 +81,10 @@ def login(body: LoginIn, db: Session = Depends(get_db)) -> LoginOut:
             detail={"username": body.username.strip()[:100]},
         )
         db.commit()
+        for key in (user_key, ip_key):  # counted here, refused by blocked() on the next attempt
+            ratelimit.add(key, LOGIN_WINDOW)
         raise HTTPException(401, "bad_credentials")
+    ratelimit.reset(user_key)
     user.last_login_at = clock.now()
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)

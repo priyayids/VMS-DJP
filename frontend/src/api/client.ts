@@ -27,6 +27,16 @@ export const tokens = {
 
 let unauthorized: (() => void) | null = null;
 export const onUnauthorized = (fn: (() => void) | null) => (unauthorized = fn);
+let serverDown: (() => void) | null = null;
+export const onServerDown = (fn: (() => void) | null) => (serverDown = fn);
+
+/** The API can't be reached: no connection, or the proxy answering for a stopped backend. */
+export const isDown = (e: unknown) => e instanceof ApiError && e.code === "network";
+
+function down(auth: Auth): never {
+  if (auth === "staff") serverDown?.();
+  throw new ApiError(0, "network");
+}
 
 function headers(auth: Auth, json: boolean): HeadersInit {
   const h: Record<string, string> = json ? { "Content-Type": "application/json" } : {};
@@ -46,6 +56,7 @@ async function fail(res: Response, auth: Auth): Promise<never> {
   } catch {
     /* not JSON: keep the HTTP status code */
   }
+  if (res.status === 502 || res.status === 503 || res.status === 504) down(auth); // proxy up, backend down
   if (res.status === 401 && auth === "staff") unauthorized?.();
   throw new ApiError(res.status, code);
 }
@@ -60,7 +71,7 @@ export async function raw(method: string, path: string, body?: unknown, auth: Au
       signal: AbortSignal.timeout(60_000), // a hung connection must end in an error, never an endless spinner
     });
   } catch {
-    throw new ApiError(0, "network");
+    down(auth);
   }
   return res.ok ? res : fail(res, auth);
 }

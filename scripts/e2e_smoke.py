@@ -23,11 +23,13 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.cli import create_kiosk, create_user, seed_defaults  # noqa: E402
-from app.masters.models import EscortStaff, Floor, VisitPurpose  # noqa: E402
+from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose  # noqa: E402
+from app.visitors.models import Visitor, id_type_id  # noqa: E402
 from tests.conftest import migrate, recreate_database  # noqa: E402
 
 UI = "http://127.0.0.1:4173"
 PASSWORD = "e2e-password-123"
+ESCORT_NIK = "3175012001900003"
 
 
 def wait_http(url: str, seconds: float = 60) -> None:
@@ -50,6 +52,10 @@ def setup_db() -> str:
         create_user(db, "admin", "Admin E2E", "SUPER_ADMIN", PASSWORD)
         create_user(db, "pkl", "Dewi Contoh", "SEKSI_PKL", PASSWORD)
         db.add_all([VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), EscortStaff(name="Andika Contoh")])
+        db.add_all([DeviceType(name="Laptop"), DeviceBrand(name="Dell")])
+        # the pendamping is picked from visitor data on the kiosk
+        ktp = id_type_id(db, "KTP")
+        db.add(Visitor(id_type_id=ktp, id_number=ESCORT_NIK, name="ANDIKA PRAYOGA", phone="081200000001"))
         token = create_kiosk(db, "Kiosk E2E")
         db.commit()
     engine.dispose()
@@ -100,10 +106,10 @@ def kiosk_flow(browser, token: str) -> str:
     page.locator(".cta").click()
     page.get_by_role("button", name=re.compile(r"^KTP")).click()
     step("enrolled kiosk, chose KTP")
-    name = page.locator(".card input").nth(0)
+    name = page.locator(".card input").nth(1)  # the ID number is first since the manual-lookup change
     # agent scan → server OCR picked the data side; OCR may drop the space between words (visitor checks the field)
     expect(name).to_have_value(re.compile(r"^BUDI ?CONTOH$"), timeout=60_000)
-    expect(page.locator(".card input").nth(1)).to_have_value("3175041102870002")
+    expect(page.locator(".card input").nth(0)).to_have_value("3175041102870002")
     step("scanner path: OCR filled name + NIK")
     page.locator(".card input").nth(2).fill("081234567890")
     page.locator(".card input").nth(3).fill("budi@contoh.test")
@@ -113,12 +119,32 @@ def kiosk_flow(browser, token: str) -> str:
     page.wait_for_timeout(3500)
     page.get_by_role("button", name="Lanjut").click()
     step("face photo taken (fake camera)")
-    page.get_by_role("button", name=re.compile("Monitoring")).click()
+    page.get_by_role("combobox", name=re.compile("Keperluan")).click()
+    page.get_by_role("option", name="Monitoring", exact=True).click()
     page.get_by_role("button", name="Lantai 2 - DC DJP").click()
     page.locator("textarea").fill("Pemeliharaan UPS")
     page.get_by_role("button", name="Lanjut").click()
-    page.get_by_role("button", name=re.compile(r"^Tidak")).click()
+    page.get_by_role("button", name=re.compile(r"^Ya")).click()
+    jenis = page.get_by_role("combobox", name=re.compile("Jenis barang"))
+    jenis.fill("lap")
+    page.get_by_role("option", name="Laptop").click()  # a suggestion from Master Data, drawn on the kiosk canvas
+    expect(jenis).to_have_value("Laptop")
+    page.get_by_role("combobox", name=re.compile("Merk")).fill("Dell Latitude")  # free text is fine too
+    page.locator(".device textarea").fill("Konfigurasi switch")
+    staff = page.get_by_role("combobox", name=re.compile("Staf pendamping"))
+    staff.fill("an")
+    expect(page.get_by_text("Ketik minimal 3 huruf")).to_be_visible()
+    staff.fill("andika")
+    page.get_by_role("option", name=re.compile("ANDIKA PRAYOGA")).click()
+    picked = page.locator(".person-picked")
+    expect(picked).to_contain_text("ANDIKA PRAYOGA")
+    expect(picked).to_contain_text("••••")
+    assert ESCORT_NIK not in picked.inner_text(), "the kiosk must never show a full NIK"
+    page.get_by_role("combobox", name=re.compile("Seksi PERKASA")).click()
+    page.get_by_role("option", name="Andika Contoh").click()  # from Master Data "Seksi PERKASA"
     page.get_by_role("button", name="Lanjut").click()
+    expect(page.get_by_text("ANDIKA PRAYOGA")).to_be_visible()  # on the summary
+    step("device: type from suggestions; pendamping found by search in visitor data (masked)")
     submit = page.get_by_role("button", name="Kirim pendaftaran")
     submit.dblclick()  # a double tap must still register once
     ticket = page.locator(".tk b").inner_text(timeout=30_000).strip()
@@ -136,19 +162,24 @@ def admin_flow(browser, ticket: str) -> None:
     page.locator("input[name=password]").fill(PASSWORD)
     page.get_by_role("button", name="Masuk").click()
     page.locator("nav").get_by_role("link", name="Persetujuan").click()
+    page.get_by_text("Kolom").click()  # Tiket is hidden by default; rows are found by ticket below
+    page.get_by_role("checkbox", name="Tiket").check()
+    page.get_by_text("Kolom").click()
     rows = page.locator("tr", has_text=ticket)
     expect(rows).to_have_count(1)  # the double tap created exactly one visit
     rows.click()
     page.get_by_role("button", name="Setujui & Check-in").first.click()
-    page.locator(".a-modal select, [role=dialog] select").last.select_option(label="Andika Contoh")
+    escort = page.locator("[role=dialog] select").last  # "Pendamping (Seksi PERKASA)": the desk picks
+    expect(escort).to_have_value("")
+    escort.select_option(label="Andika Contoh")
     page.get_by_role("dialog").last.get_by_role("button", name="Setujui & Check-in").click()
     expect(page.get_by_text("disetujui & check-in")).to_be_visible()
-    step("Seksi PKL: Approve & Check-in")
+    step("Seksi PERKASA: Approve & Check-in")
     page.locator("nav").get_by_role("link", name="Kunjungan Hari Ini").click()
     page.locator("#ticket").fill(ticket.lower())
-    page.get_by_role("button", name="Cari").click()
+    page.locator("#ticket").press("Enter")
     page.get_by_role("button", name="Check-out").click()
-    expect(page.get_by_text("check-out")).to_be_visible()
+    expect(page.get_by_text(re.compile(r"check-out · "))).to_be_visible()  # the toast, not the Check-out tab
     step("check-out")
     page.evaluate("sessionStorage.setItem('djp-vms-staff-token', 'expired.or.revoked')")
     page.reload()

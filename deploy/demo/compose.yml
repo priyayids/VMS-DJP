@@ -1,0 +1,10 @@
+# Demo stack on a shared Linux host, behind the host's own nginx (which terminates TLS). Layered on the production file:
+#   docker compose -p demo-vms -f deploy/server-windows/compose.yml -f deploy/demo/compose.yml up -d --wait
+# The web container serves plain HTTP on loopback only (HTTP_PORT/HTTPS_PORT in .env, e.g. 127.0.0.1:8096).
+services:
+  web:
+    build:
+      args:
+        VITE_DEMO_LOGIN: ${VITE_DEMO_LOGIN:-}   # "admin:<password>" → login placeholders on the demo
+    volumes:
+      - ../demo/Caddyfile:/etc/caddy/Caddyfile:ro

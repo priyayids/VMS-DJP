@@ -1,4 +1,4 @@
-import type { OcrResult } from "./api/types";
+import type { OcrResult, PersonHit } from "./api/types";
 
 export type IdType = "KTP" | "SIM" | "NIP" | "PASPOR" | "LAINNYA";
 export type EntryMode = "SCAN" | "CAMERA" | "MANUAL";
@@ -26,7 +26,7 @@ export interface Draft {
   docNumber: string;
   bringsDevices: boolean | null;
   devices: DeviceRow[];
-  staffId: string;
+  escort: PersonHit | null; // the pendamping, picked from visitor data
   seksiPkl: string;
   // from /kiosk/ocr: the ID image token (required to register), how it was captured, and how sure the reading is
   documentToken: string | null;
@@ -57,6 +57,12 @@ export const today = () => new Date().toLocaleDateString("sv-SE"); // yyyy-mm-dd
 
 export const emptyDevice = (): DeviceRow => ({ type: "", brand: "", purpose: "" });
 
+/** "BUDI CONTOH" -> "Budi", for the welcome-back greeting. */
+export const firstName = (full: string) => {
+  const w = full.trim().split(/\s+/)[0] ?? "";
+  return w.charAt(0) + w.slice(1).toLowerCase();
+};
+
 export const emptyDraft = (): Draft => ({
   idType: null,
   idNumber: "",
@@ -74,7 +80,7 @@ export const emptyDraft = (): Draft => ({
   docNumber: "",
   bringsDevices: null,
   devices: [emptyDevice()],
-  staffId: "",
+  escort: null,
   seksiPkl: "",
   documentToken: null,
   entryMode: "SCAN",

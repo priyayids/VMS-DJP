@@ -53,7 +53,8 @@ Repository layout (`VMS-DJP`):
 - `backend/`: the FastAPI app, Alembic migrations, the import tool, and tests.
 - `agent/`: the scanner agent and its drivers. The Linux driver comes from `plustekDocumentScanner`; the `ops/`
   calibration path is configurable per unit.
-- `deploy/`: compose file, Caddyfile, upgrade and certificate runbook.
+- `deploy/`: `server-windows/` (compose, Caddyfile, `vms.ps1` installer and runbook), `kiosk-linux/` (agent service and
+  kiosk launcher installer), `dev/` (local database).
 
 The browser coordinates the scan. The agent never talks to the backend and holds no credentials.
 

@@ -5,22 +5,19 @@ import { useFlow } from "../flow";
 import { NavFooter, Shell } from "../ui";
 import { agentStatus, cancelScan, scanCard, ScanError, type AgentState } from "../api/agent";
 import { readCard } from "../api/kiosk";
+import { useIdTypeId } from "../kioskData";
 import type { OcrResult } from "../api/types";
-import type { EntryMode } from "../types";
+import { firstName, type EntryMode } from "../types";
 import { CardCamera } from "./CardCamera";
 import { ScannerArt } from "./ScannerArt";
 
 // scanner: waiting on the agent · reading: OCR on the server · failed: unreadable · camera/manual: photo instead
 type Phase = "scanner" | "reading" | "failed" | "camera" | "manual";
 
-const firstName = (full: string) => {
-  const w = full.trim().split(/\s+/)[0] ?? "";
-  return w.charAt(0) + w.slice(1).toLowerCase();
-};
-
 export function Scan() {
   const t = useT();
   const { draft, update, go, setOcrFilled, setReturningName } = useFlow();
+  const typeId = useIdTypeId();
   const cameraOnly = draft.idType === "PASPOR" || draft.idType === "LAINNYA"; // the scanner only takes ID-1 cards
   const [phase, setPhase] = useState<Phase>(cameraOnly ? "camera" : "scanner");
   const [agent, setAgent] = useState<AgentState>("connected");
@@ -56,7 +53,7 @@ export function Scan() {
     async (images: string[], source: "SCANNER" | "CAMERA") => {
       setPhase("reading");
       try {
-        const r = await readCard({ id_type: draft.idType!, source, images });
+        const r = await readCard({ id_type_id: typeId(draft.idType!), source, images });
         if (!alive.current) return;
         if (r.warnings.includes("no_data_side")) {
           setFailures((f) => f + 1);
@@ -66,7 +63,7 @@ export function Scan() {
         if (alive.current) setPhase("failed");
       }
     },
-    [apply, draft.idType],
+    [apply, draft.idType, typeId],
   );
 
   // Agent status every 2 s while waiting for a card; the badge tells the visitor what to do.
@@ -144,7 +141,7 @@ export function Scan() {
   const manualPhoto = async (b64: string) => {
     setBusy(true);
     try {
-      const r = await readCard({ id_type: draft.idType!, source: "CAMERA", images: [b64], ocr: false });
+      const r = await readCard({ id_type_id: typeId(draft.idType!), source: "CAMERA", images: [b64], ocr: false });
       if (!alive.current) return; // reset meanwhile: this token must not leak into the next visitor's session
       update({ documentToken: r.document_token, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [], returning: null });
       setOcrFilled(false);

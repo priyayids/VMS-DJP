@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { Eye, EyeOff, LogIn } from "lucide-react";
-import { Button, Field } from "../ui";
+import { LogIn } from "lucide-react";
+import { Button, Field, PasswordInput } from "../ui";
 import { homeFor } from "../AdminApp";
 import { login } from "../../api/admin";
 import { tokens } from "../../api/client";
 import { errorMessage } from "../../api/errors";
 import type { Me } from "../../api/types";
 
-export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
+// Demo builds only (VITE_DEMO_LOGIN="user:password"): the account is shown as the field placeholders.
+const [DEMO_USER, DEMO_PASSWORD] = (import.meta.env.VITE_DEMO_LOGIN ?? "").split(":");
+
+export function Login({ onLogin, notice }: { onLogin: (u: Me) => void; notice?: string }) {
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,18 +51,14 @@ export function Login({ onLogin }: { onLogin: (u: Me) => void }) {
           <img src="/logo-djp.png" alt="Kementerian Keuangan · Direktorat Jenderal Pajak" />
           <h1>Masuk</h1>
           <p className="a-muted">Gunakan akun petugas Anda.</p>
+          {notice && !error && <p className="a-notice" role="status">{notice}</p>}
           <Field label="Username">
-            <input className="a-input" name="username" value={username} autoFocus autoComplete="username"
+            <input className="a-input" name="username" value={username} autoFocus autoComplete="username" placeholder={DEMO_USER || undefined}
               onChange={(e) => { setUsername(e.target.value); setError(""); }} />
           </Field>
           <Field label="Kata sandi">
-            <div className="a-input-wrap">
-              <input className="a-input" name="password" type={show ? "text" : "password"} value={password} autoComplete="current-password"
-                onChange={(e) => { setPassword(e.target.value); setError(""); }} />
-              <button type="button" className="a-icon-btn" aria-label={show ? "Sembunyikan" : "Tampilkan"} onClick={() => setShow(!show)}>
-                {show ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
+            <PasswordInput name="password" value={password} autoComplete="current-password" placeholder={DEMO_PASSWORD || undefined}
+              onChange={(e) => { setPassword(e.target.value); setError(""); }} />
           </Field>
           <label className="a-remember">
             <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />

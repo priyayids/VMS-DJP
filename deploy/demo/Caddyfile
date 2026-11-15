@@ -1,0 +1,31 @@
+# Demo: plain HTTP behind the host's nginx, which holds the certificate and forwards every request here.
+{
+	auto_https off
+}
+
+:80 {
+	encode gzip
+
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Only /api reaches FastAPI: its /docs and /openapi.json stay internal.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

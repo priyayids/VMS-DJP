@@ -17,7 +17,7 @@ export function Dashboard() {
   // Only a waiting approval asks for action, so only that figure is ever coloured.
   const stats = [
     { label: "Menunggu persetujuan", value: s?.pending, to: "/admin/requests", attention: !!s?.pending },
-    { label: "Dijadwalkan hari ini", value: s?.expected_today, to: "/admin/visits" },
+    { label: "Pengunjung hari ini", value: s?.visitors_today, to: "/admin/visits" },
     { label: "Sedang di dalam gedung", value: s?.inside, to: "/admin/visits" },
     { label: "Check-in bulan ini", value: s?.month_visits, to: "/admin/report" },
   ];

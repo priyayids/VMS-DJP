@@ -9,7 +9,15 @@ from app.masters.models import EscortStaff, Floor, VisitPurpose
 from app.visitors.models import Visitor
 from app.visits import service
 from app.visits.models import VisitDevice, VisitRequest
-from tests.conftest import auth_header, make_kiosk, make_pending, make_user, make_visit
+from tests.conftest import (
+    auth_header,
+    make_kiosk,
+    make_pending,
+    make_user,
+    make_visit,
+    make_visitor,
+    with_type_id,
+)
 
 TODAY = date(2026, 10, 28)
 
@@ -37,8 +45,8 @@ def refs(db, kiosk_device):
     return {
         "purpose_id": p.id,
         "floor_id": f.id,
-        "escort_staff_id": s.id,
-        "pkl": make_user(db, "SEKSI_PKL"),
+        "seksi_staff_id": s.id,  # Master Data "Seksi PERKASA"
+        "escort_visitor_id": make_visitor(db, name="SLAMET RIYANTO").id,  # the pendamping, from visitor data
         "token": lambda: make_pending(db, kiosk_device[0].id),
     }
 
@@ -59,17 +67,16 @@ def body(refs, **kw):
         "entry_mode": "SCAN",
         "document_token": refs["token"](),
     }
-    return b | kw
+    return with_type_id(b | kw)
 
 
 def with_devices(refs, **kw):
-    return body(
-        refs,
-        devices=[{"type": "Laptop", "brand": "Dell", "purpose": "Konfigurasi"}],
-        escort_staff_id=refs["escort_staff_id"],
-        seksi_pkl_user_id=refs["pkl"].id,
-        **kw,
-    )
+    defaults = {
+        "devices": [{"type": "Laptop", "brand": "Dell", "purpose": "Konfigurasi"}],
+        "escort_visitor_id": refs["escort_visitor_id"],
+        "seksi_staff_id": refs["seksi_staff_id"],
+    }
+    return body(refs, **(defaults | kw))
 
 
 def test_register_creates_pending_visit_and_returns_only_ticket(client, db, kiosk, refs):
@@ -119,10 +126,24 @@ def test_sim_with_the_same_nik_reuses_the_ktp_visitor(client, db, kiosk, refs, k
         {"details": "   "},
         {"company": ""},
         {"entry_mode": "FAX"},
+        # over the kiosk limits (MAX in frontend/src/validation.ts)
+        {"name": "A" * 101},
+        {"email": "a" * 92 + "@contoh.id"},
+        {"company": "PT " + "X" * 98},
+        {"details": "x" * 501},
+        {"document_number": "D" * 51},
     ],
 )
 def test_invalid_fields_422(client, kiosk, refs, override):
     assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, **override)).status_code == 422
+
+
+def test_fields_at_the_limit_accepted(client, kiosk, refs):
+    at_limit = {"name": "A" * 100, "company": "X" * 100, "details": "x" * 500, "document_number": "D" * 50}
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=body(refs, **at_limit)).status_code == 201
+    long_device = with_devices(refs)
+    long_device["devices"][0] |= {"type": "T" * 51}
+    assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=long_device).status_code == 422
 
 
 def test_multi_day_visit_accepted(client, kiosk, refs):
@@ -132,7 +153,7 @@ def test_multi_day_visit_accepted(client, kiosk, refs):
 
 def test_devices_require_escort_and_seksi(client, kiosk, refs):
     b = with_devices(refs)
-    for missing in ("escort_staff_id", "seksi_pkl_user_id"):
+    for missing in ("escort_visitor_id", "seksi_staff_id"):
         assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b | {missing: None}).status_code == 422
     bad_row = b | {"devices": [{"type": "Laptop", "brand": " ", "purpose": "x"}]}
     assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=bad_row).status_code == 422
@@ -145,10 +166,12 @@ def test_inactive_purpose_rejected(client, db, kiosk, refs):
     assert (r.status_code, r.json()["detail"]) == (422, "invalid_reference")
 
 
-def test_seksi_must_be_an_approver(client, db, kiosk, refs):
-    security = make_user(db, "SECURITY")
-    r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=with_devices(refs) | {"seksi_pkl_user_id": security.id})
-    assert (r.status_code, r.json()["detail"]) == (422, "invalid_reference")
+def test_seksi_must_be_a_live_master_data_entry(client, db, kiosk, refs):
+    db.get(EscortStaff, refs["seksi_staff_id"]).active = False  # deleted from Master Data meanwhile
+    db.flush()
+    for seksi in (refs["seksi_staff_id"], 999_999):
+        r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=with_devices(refs, seksi_staff_id=seksi))
+        assert (r.status_code, r.json()["detail"]) == (422, "invalid_reference")
 
 
 def test_ticket_collision_retries(db, monkeypatch):
@@ -265,3 +288,55 @@ def test_phone_required_without_keep_contact(client, kiosk, refs):
     b = body(refs)
     del b["phone"]
     assert client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).status_code == 422
+
+
+def test_kiosk_pendamping_and_seksi_are_stored_on_the_visit(client, db, kiosk, refs):
+    r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=with_devices(refs))
+    assert r.status_code == 201
+    visit = db.query(VisitRequest).filter_by(ticket_code=r.json()["ticket_code"]).one()
+    assert (visit.escort_visitor_id, visit.seksi_staff_id) == (refs["escort_visitor_id"], refs["seksi_staff_id"])
+    assert db.query(EscortStaff).count() == 1  # picking a pendamping never adds to the Seksi PERKASA list
+    detail = client.get(f"/api/v1/visits/{visit.id}", headers=auth_header(make_user(db))).json()
+    assert detail["escort_person"]["name"] == "SLAMET RIYANTO" and detail["seksi_pkl"]["name"] == "Andika"
+
+
+def test_old_visit_keeps_its_seksi_user_account(client, db):
+    user = make_user(db, "SEKSI_PKL")
+    old = make_visit(db, seksi_pkl_user_id=user.id)  # recorded before Seksi PERKASA came from Master Data
+    detail = client.get(f"/api/v1/visits/{old.id}", headers=auth_header(make_user(db))).json()
+    assert detail["seksi_pkl"]["name"] == user.name and detail["escort_person"] is None
+
+
+def test_escort_from_deleted_or_unknown_visitor_rejected(client, db, kiosk, refs):
+    from app.core import clock as c
+
+    gone = make_visitor(db, deleted_at=c.now())
+    for vid in (gone.id, 999_999):
+        r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=with_devices(refs, escort_visitor_id=vid))
+        assert (r.status_code, r.json()["detail"]) == (422, "invalid_reference")
+
+
+def test_people_search_for_the_pendamping_picker(client, db, kiosk):
+
+    slamet = make_visitor(db, name="SLAMET RIYANTO")
+    make_visitor(db, name="SLAMET WIDODO")
+    for i in range(12):
+        make_visitor(db, name=f"SLAMET {i}")
+    find = lambda q: client.get("/api/v1/kiosk/people", params={"q": q}, headers=kiosk)  # noqa: E731
+    hits = find("riyan").json()
+    assert [h["name"] for h in hits] == ["SLAMET RIYANTO"]
+    assert set(hits[0]) == {
+        "id",
+        "name",
+        "id_type_id",
+        "id_type_name",
+        "id_number_masked",
+        "company",
+    }  # no phone, email, full ID
+    assert "•" in hits[0]["id_number_masked"] and slamet.id_number not in str(hits)
+    assert len(find("slamet").json()) == 8  # a short list, however many match
+    assert find(slamet.id_number[:8]).json() == []  # part of a NIK finds nobody
+    assert [h["id"] for h in find(slamet.id_number).json()] == [slamet.id]  # the whole NIK does
+    assert find("sl").status_code == 422 and find("  sl ").status_code == 422
+    assert find("%%%").json() == []  # no LIKE wildcards from the kiosk
+    assert client.get("/api/v1/kiosk/people", params={"q": "slamet"}).status_code == 401

@@ -2,8 +2,9 @@
 import {
   CircleCheck, CircleX, Download, DoorClosed, DoorOpen, Eye, IdCard, LogIn, Pencil, Plus, ShieldAlert, Trash2, UserPlus,
   UserSearch, Activity as Unknown, type LucideIcon,
+  KeyRound,
 } from "lucide-react";
-import type { IdType, Status } from "../api/types";
+import type { Presence, Status } from "../api/types";
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info";
 
@@ -30,6 +31,12 @@ const ACTIVITY: Record<string, Activity> = {
   VIEW_ID: { label: "Melihat data identitas", icon: Eye, sensitivity: "sensitive" },
   VIEW_ID_IMAGE: { label: "Melihat foto identitas", icon: IdCard, sensitivity: "sensitive" },
   KIOSK_RETURNING_LOOKUP: { label: "Cek pengunjung lama (kiosk)", icon: UserSearch, sensitivity: "sensitive" },
+  KIOSK_CREATE: { label: "Membuat kiosk token", icon: KeyRound, sensitivity: "sensitive" },
+  KIOSK_UPDATE: { label: "Mengubah kiosk token", icon: KeyRound, sensitivity: "normal" },
+  KIOSK_DELETE: { label: "Menghapus kiosk token", icon: Trash2, sensitivity: "sensitive" },
+  API_KEY_CREATE: { label: "Membuat API key", icon: KeyRound, sensitivity: "sensitive" },
+  API_KEY_UPDATE: { label: "Mengubah API key", icon: KeyRound, sensitivity: "normal" },
+  API_KEY_DELETE: { label: "Menghapus API key", icon: Trash2, sensitivity: "sensitive" },
 };
 export const ACTIVITY_CODES = Object.keys(ACTIVITY);
 export const activity = (code: string): Activity =>
@@ -47,13 +54,13 @@ export const STATUS: Record<StatusCode, { label: string; tone: Tone; attention: 
   NEEDS_REVIEW: { label: "Perlu ditinjau", tone: "warning", attention: true },
 };
 
-export const ID_LABEL: Record<IdType, string> = { KTP: "KTP", SIM: "SIM", NIP: "NIP", PASPOR: "Paspor", LAINNYA: "Lainnya" };
-// Mirrors backend app/visitors/validation.py ID_FORMAT.
-export const ID_FORMAT: Record<IdType, string> = {
-  KTP: "NIK 16 digit angka", SIM: "14–16 digit angka", NIP: "18 digit angka", PASPOR: "6–9 huruf atau angka",
-  LAINNYA: "3–30 huruf, angka, atau tanda hubung",
+// Whether an approved visitor has come in yet: never, inside now, or came and left.
+export const PRESENCE: Record<Presence, { label: string; tone: Tone }> = {
+  NONE: { label: "Belum check-in", tone: "neutral" },
+  IN: { label: "Check-in", tone: "info" },
+  OUT: { label: "Check-out", tone: "success" },
 };
-export const idLabel = (t: string) => ID_LABEL[t as IdType] ?? humanize(t);
 
-export const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: "Super Administrator", SEKSI_PKL: "Seksi PKL", SECURITY: "Security" };
+
+export const ROLE_LABEL: Record<string, string> = { SUPER_ADMIN: "Super Administrator", SEKSI_PKL: "Seksi PERKASA", SECURITY: "Security" };
 export const roleLabel = (code: string) => ROLE_LABEL[code] ?? humanize(code);

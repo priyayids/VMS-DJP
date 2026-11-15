@@ -32,7 +32,6 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=150)
     role_id: int
-    active: bool
 
 
 class PasswordIn(BaseModel):
@@ -80,15 +79,20 @@ def active_super_admins(db: Session) -> int:
 
 @router.get("", dependencies=[Depends(manage)])
 def list_users(page: Paging = Depends(paging), db: Session = Depends(get_db)) -> Page[UserRow]:
-    total = db.scalar(select(func.count()).select_from(AppUser)) or 0
-    users = db.scalars(select(AppUser).order_by(AppUser.name).limit(page.limit).offset(page.offset))
+    # Deleted (inactive) accounts are hidden but kept: visits and the audit log still point at them.
+    total = db.scalar(select(func.count()).select_from(AppUser).where(AppUser.active)) or 0
+    users = db.scalars(
+        select(AppUser).where(AppUser.active).order_by(AppUser.name).limit(page.limit).offset(page.offset)
+    )
     return Page(items=[row(db, u) for u in users], total=total)
 
 
 @router.post("", status_code=201)
 def create_user(body: UserCreate, staff: Staff = Depends(manage), db: Session = Depends(get_db)) -> UserRow:
-    guard_system_role(staff, get_role(db, body.role_id))
-    if db.query(AppUser).filter(func.lower(AppUser.username) == body.username.lower()).first():
+    role = get_role(db, body.role_id)
+    guard_system_role(staff, role)
+    # A deleted account's username is free again: the new account starts clean, the old one keeps its history.
+    if db.query(AppUser).filter(func.lower(AppUser.username) == body.username.lower(), AppUser.active).count():
         raise HTTPException(409, "username_taken")
     u = AppUser(
         username=body.username, name=body.name, role_id=body.role_id, password_hash=hash_password(body.password)
@@ -105,19 +109,36 @@ def update_user(
     user_id: int, body: UserUpdate, staff: Staff = Depends(manage), db: Session = Depends(get_db)
 ) -> UserRow:
     u = db.get(AppUser, user_id)
-    if u is None:
+    if u is None or not u.active:
         raise HTTPException(404, "not_found")
     new_role = get_role(db, body.role_id)
     guard_system_role(staff, new_role, db.get_one(Role, u.role_id))
-    was_admin = u.active and db.get_one(Role, u.role_id).code == SYSTEM_ROLE
-    stays_admin = body.active and new_role.code == SYSTEM_ROLE
-    if was_admin and not stays_admin and active_super_admins(db) <= 1:
+    leaves_admin = db.get_one(Role, u.role_id).code == SYSTEM_ROLE and new_role.code != SYSTEM_ROLE
+    if leaves_admin and active_super_admins(db) <= 1:
         raise HTTPException(409, "last_admin")
-    changed = [f for f in ("name", "role_id", "active") if getattr(u, f) != getattr(body, f)]
-    u.name, u.role_id, u.active = body.name, body.role_id, body.active
+    changed = [f for f in ("name", "role_id") if getattr(u, f) != getattr(body, f)]
+    u.name, u.role_id = body.name, body.role_id
     record(db, action="UPDATE", entity_type="user", entity_id=u.id, staff=staff, detail={"changed": changed})
     db.commit()
     return row(db, u)
+
+
+@router.delete("/{user_id}", status_code=204)
+def delete_user(user_id: int, staff: Staff = Depends(manage), db: Session = Depends(get_db)) -> Response:
+    """Soft delete: the account can no longer sign in and leaves the list; its history stays."""
+    u = db.get(AppUser, user_id)
+    if u is None or not u.active:
+        raise HTTPException(404, "not_found")
+    if u.id == staff.id:
+        raise HTTPException(409, "self_delete")
+    role = db.get_one(Role, u.role_id)
+    guard_system_role(staff, role)
+    if role.code == SYSTEM_ROLE and active_super_admins(db) <= 1:
+        raise HTTPException(409, "last_admin")
+    u.active = False
+    record(db, action="DELETE", entity_type="user", entity_id=u.id, staff=staff, detail={"username": u.username})
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{user_id}/password", status_code=204)

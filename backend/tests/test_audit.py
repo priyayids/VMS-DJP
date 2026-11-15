@@ -50,7 +50,7 @@ def test_login_is_audited(client, db):
 def test_failed_login_is_audited_without_password(client, db):
     client.post("/api/v1/auth/login", json={"username": "ghost", "password": "guess-123"})
     e = db.query(AuditEvent).filter_by(action="LOGIN_FAILED").one()
-    assert e.detail == {"username": "ghost"} and "guess-123" not in str(e.detail)
+    assert e.detail == {"username": "ghost"} and e.ip == "testclient" and "guess-123" not in str(e.detail)
 
 
 def test_audit_rows_carry_the_entity_name(client, db):

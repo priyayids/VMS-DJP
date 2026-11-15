@@ -48,3 +48,10 @@ def clean_name(raw: str) -> str:
     if len(value) < 3:
         raise ValueError("name too short")
     return value
+
+
+# What a client needs to build an ID number field for each type without knowing the code: allowed characters
+# (as normalize_id_number cleans them) and the longest number the rule above accepts.
+ID_CHARSET = {"KTP": "digits", "SIM": "digits", "NIP": "digits", "PASPOR": "alnum", "LAINNYA": "alnum_dash"}
+ID_MIN_LENGTH = {"KTP": 16, "SIM": 14, "NIP": 18, "PASPOR": 6, "LAINNYA": 3}
+ID_MAX_LENGTH = {"KTP": 16, "SIM": 16, "NIP": 18, "PASPOR": 9, "LAINNYA": 30}

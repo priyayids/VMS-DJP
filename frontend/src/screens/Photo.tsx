@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, RotateCcw } from "lucide-react";
+import { Camera, CameraOff, RotateCcw, SwitchCamera } from "lucide-react";
 import { useT } from "../i18n";
+import { cameraIds, nextCamera, openCamera } from "../camera";
 import { useFlow } from "../flow";
 import { NavFooter, Shell } from "../ui";
 
@@ -22,17 +23,28 @@ export function Photo() {
 
   const mounted = useRef(false);
 
-  const start = async () => {
+  const [ids, setIds] = useState<string[]>([]);
+
+  const start = async (deviceId?: string) => {
     setCam("starting");
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 1280, height: 960 } });
+      const s = await openCamera("face", deviceId);
       if (!mounted.current) return s.getTracks().forEach((tr) => tr.stop()); // screen left while permission was pending
       stop(); // two overlapping starts (StrictMode, fast retake) must not leave an orphan stream
       stream.current = s;
       if (video.current) video.current.srcObject = s;
       setCam("live");
+      setIds(await cameraIds());
     } catch {
       if (mounted.current) setCam("unavailable");
+    }
+  };
+
+  const switchCamera = () => {
+    const next = nextCamera("face", ids, stream.current);
+    if (next) {
+      stop();
+      start(next);
     }
   };
 
@@ -108,9 +120,16 @@ export function Photo() {
             {t("photo.skip")}
           </button>
         ) : (
-          <button className="btn shutter" disabled={cam !== "live" || count > 0} onClick={() => setCount(3)}>
-            <Camera size={40} /> {t("photo.take")}
-          </button>
+          <div className="cam-actions">
+            {ids.length > 1 && (
+              <button className="btn ghost cam-switch" disabled={cam !== "live" || count > 0} onClick={switchCamera}>
+                <SwitchCamera size={32} /> {t("camera.switch")}
+              </button>
+            )}
+            <button className="btn shutter" disabled={cam !== "live" || count > 0} onClick={() => setCount(3)}>
+              <Camera size={40} /> {t("photo.take")}
+            </button>
+          </div>
         )}
       </div>
     </Shell>

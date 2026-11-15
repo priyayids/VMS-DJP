@@ -5,7 +5,7 @@ import { useFlow } from "../flow";
 import { NavFooter, Shell } from "../ui";
 import { registerVisit } from "../api/kiosk";
 import { ApiError } from "../api/client";
-import { nameOf, useOptions } from "../kioskData";
+import { nameOf, useIdTypeId, useOptions } from "../kioskData";
 import type { Screen } from "../types";
 
 function Section({ title, edit, children }: { title: string; edit: Screen; children: ReactNode }) {
@@ -34,7 +34,8 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 export function Review() {
   const t = useT();
   const { draft, go, setTicket } = useFlow();
-  const { purposes, floors, escort_staff, seksi_pkl } = useOptions();
+  const { purposes, floors, seksi_pkl } = useOptions();
+  const typeId = useIdTypeId();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<"" | "network" | "expired" | "desk">("");
   const mounted = useRef(true);
@@ -55,12 +56,12 @@ export function Review() {
       const d = draft;
       const devices = d.bringsDevices ? d.devices : null;
       const { ticket_code } = await registerVisit({
-        id_type: d.idType!, id_number: d.idNumber, name: d.name, company: d.company,
+        id_type_id: typeId(d.idType!), id_number: d.idNumber, name: d.name, company: d.company,
         phone: d.phone, email: d.email,
         purpose_id: Number(d.purposeId), floor_id: Number(d.floorId),
         start_date: d.startDate, end_date: d.multiDay ? d.endDate : d.startDate, details: d.details,
         document_number: d.docNumber || null, devices,
-        escort_staff_id: devices ? Number(d.staffId) : null, seksi_pkl_user_id: devices ? Number(d.seksiPkl) : null,
+        escort_visitor_id: devices ? d.escort?.id ?? null : null, seksi_staff_id: devices ? Number(d.seksiPkl) : null,
         entry_mode: d.entryMode, document_token: d.documentToken!, // a kept photo from the record isn't uploaded again: the visit falls back to the visitor's latest one
         face_photo: d.photo && d.photo !== d.returning?.face_photo ? d.photo.split(",", 2)[1] : null,
       });
@@ -126,7 +127,7 @@ export function Review() {
             {draft.devices.map((d, i) => (
               <Row key={i} k={t("dev.item", { n: i + 1 })} v={`${d.type} · ${d.brand} — ${d.purpose}`} />
             ))}
-            <Row k={t("dev.staff")} v={nameOf(escort_staff, draft.staffId)} />
+            <Row k={t("dev.staff")} v={draft.escort ? `${draft.escort.name} · ${draft.escort.id_type_name} ${draft.escort.id_number_masked}` : ""} />
             <Row k={t("dev.seksi")} v={nameOf(seksi_pkl, draft.seksiPkl)} />
           </div>
         ) : (

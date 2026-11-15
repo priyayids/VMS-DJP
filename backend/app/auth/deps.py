@@ -1,15 +1,17 @@
 import hashlib
+import ipaddress
 from dataclasses import dataclass
 from datetime import datetime
 
 import jwt
-from fastapi import Depends, Header, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, Header, HTTPException, Request
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.auth.security import decode_token
-from app.core import clock
+from app.core import clock, ratelimit
 from app.core.db import get_db
+from app.integration.models import ApiKey
 from app.kiosk.models import KioskDevice
 from app.rbac.models import Role, RolePermission
 from app.users.models import AppUser
@@ -28,6 +30,14 @@ class Staff:
 
 @dataclass(frozen=True)
 class Kiosk:
+    id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class ApiClient:
+    """Another system calling /api/integration/* with its API key."""
+
     id: int
     name: str
 
@@ -87,3 +97,40 @@ def kiosk_or_staff(
     if x_kiosk_token:
         return current_kiosk(x_kiosk_token, db)
     return current_staff(creds, db)
+
+
+_api_key = APIKeyHeader(name="X-Api-Key", auto_error=False, description="Integration key from vms-admin create-api-key")
+
+
+def ip_allowed(ip: str, allowed: str | None) -> bool:
+    """`allowed` is a comma-separated list of IPs / CIDR ranges; empty or None lets any address in."""
+    nets = [n.strip() for n in (allowed or "").split(",") if n.strip()]
+    if not nets:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr in ipaddress.ip_network(n, strict=False) for n in nets)
+
+
+API_REQUESTS_PER_MINUTE = 60
+
+
+def current_integration(
+    request: Request, x_api_key: str | None = Depends(_api_key), db: Session = Depends(get_db)
+) -> ApiClient:
+    """Another system (the building-floor VMS) by its API key. Opens /api/integration/* only, never the kiosk API."""
+    device = (
+        db.query(ApiKey).filter_by(token_hash=hash_kiosk_token(x_api_key), active=True).one_or_none()
+        if x_api_key
+        else None
+    )
+    if device is None:
+        raise HTTPException(401, "invalid_api_key")
+    if not ip_allowed(request.client.host if request.client else "", device.allowed_ips):
+        raise HTTPException(403, "ip_not_allowed")  # a leaked key is useless away from the vendor's server
+    ratelimit.hit(f"api:{device.id}", API_REQUESTS_PER_MINUTE, 60)
+    device.last_seen_at = clock.now()
+    db.flush()
+    return ApiClient(device.id, device.name)

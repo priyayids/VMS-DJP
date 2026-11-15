@@ -6,6 +6,7 @@ from app.masters.models import EscortStaff, Floor, VisitPurpose
 from app.rbac.models import Role
 from app.users.models import AppUser
 from app.visitors.models import Company, Visitor
+from tests.conftest import type_id
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def test_masters_imported_once(db, imported):
 
 
 def test_duplicate_visitors_merged_and_counted(db, imported):
-    budi = db.query(Visitor).filter_by(id_type="KTP", id_number="3174012345670001").all()
+    budi = db.query(Visitor).filter_by(id_type_id=type_id("KTP"), id_number="3174012345670001").all()
     assert len(budi) == 1 and budi[0].legacy_id == 2 and budi[0].name == "BUDI C"  # newest row survives
     c = imported.counts["tbl_visitor"]
     assert (c["in"], c["imported"], c["merged"], c["note:needs_review_id"]) == (6, 5, 1, 3)

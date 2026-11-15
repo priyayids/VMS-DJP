@@ -10,6 +10,7 @@ from app.masters.models import EscortStaff, VisitPurpose
 from app.users.models import AppUser
 from app.visitors.models import Visitor
 from app.visits.models import Attendance, VisitDevice, VisitRequest
+from tests.conftest import type_id
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def visit(db, legacy_id):
 
 
 def test_merged_visitor_keeps_visits(db, imported):
-    survivor = db.query(Visitor).filter_by(id_type="KTP", id_number="3174012345670001").one()
+    survivor = db.query(Visitor).filter_by(id_type_id=type_id("KTP"), id_number="3174012345670001").one()
     assert visit(db, 1).visitor_id == survivor.id  # r-1 belonged to the merged duplicate
     assert visit(db, 2).visitor_id == survivor.id
     assert visit(db, 1).ticket_code == "ABCD12EF34"

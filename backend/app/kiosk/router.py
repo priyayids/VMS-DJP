@@ -1,13 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.auth.deps import Kiosk, current_kiosk
+from app.auth.deps import Kiosk, Staff, current_kiosk, kiosk_or_staff
 from app.core.db import get_db
 from app.documents import storage
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.masters.router import MasterOut, active_items, out
-from app.users.queries import seksi_pkl_options
+from app.visitors.id_types import KioskIdType, id_types, kiosk_id_type_out
+from app.visitors.router import PersonHit, search_people
 from app.visits.service import RegisterIn, register_visit
 
 router = APIRouter(prefix="/kiosk", tags=["kiosk"])
@@ -19,12 +20,12 @@ class Person(BaseModel):
 
 
 class KioskOptions(BaseModel):
+    id_types: list[KioskIdType]  # with the code: the kiosk's texts and scanner choice are keyed by it
     floors: list[MasterOut]
     purposes: list[MasterOut]
-    escort_staff: list[MasterOut]
     device_types: list[MasterOut]
     device_brands: list[MasterOut]
-    seksi_pkl: list[Person]
+    seksi_pkl: list[Person]  # Master Data "Seksi PERKASA" (escort_staff); the id is sent back as seksi_staff_id
 
 
 @router.get("/options")
@@ -34,12 +35,26 @@ def options(_: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) ->
         for k, m in (
             ("floors", Floor),
             ("purposes", VisitPurpose),
-            ("escort_staff", EscortStaff),
             ("device_types", DeviceType),
             ("device_brands", DeviceBrand),
         )
     }
-    return KioskOptions(**lists, seksi_pkl=[Person(id=u.id, name=u.name) for u in seksi_pkl_options(db)])
+    types = [kiosk_id_type_out(t) for t in id_types(db)]
+    return KioskOptions(
+        **lists, id_types=types, seksi_pkl=[Person(id=s.id, name=s.name) for s in active_items(db, EscortStaff)]
+    )
+
+
+@router.get("/people")
+def people(
+    q: str = Query(min_length=3, max_length=50),
+    _: Kiosk | Staff = Depends(kiosk_or_staff),
+    db: Session = Depends(get_db),
+) -> list[PersonHit]:  # the kiosk, and staff registering a guest in the admin
+    """Pendamping picker: search visitor data by name (3+ characters) or a complete ID number; masked results."""
+    if len(q.strip()) < 3:
+        raise HTTPException(422, "query_too_short")
+    return search_people(db, q)
 
 
 class TicketOut(BaseModel):

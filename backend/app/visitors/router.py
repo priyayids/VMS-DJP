@@ -1,10 +1,11 @@
+import re
 from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.audit.service import record
 from app.auth.deps import Staff, current_staff, kiosk_or_staff
@@ -13,13 +14,12 @@ from app.core.normalize import mask_id, normalize_company
 from app.core.paging import Page, Paging, paging
 from app.rbac.deps import require
 from app.visitors import validation
-from app.visitors.models import Company, Visitor
+from app.visitors.id_types import IdTypeOut, clean_number, id_type_name, id_type_out, id_types
+from app.visitors.models import Company, Visitor, id_type_id
 from app.visits.models import VisitRequest
 
 router = APIRouter(prefix="/visitors", tags=["visitors"])
 companies_router = APIRouter(prefix="/companies", tags=["visitors"])
-
-IdType = Literal["KTP", "SIM", "NIP", "PASPOR", "LAINNYA"]
 
 
 def resolve_company(db: Session, name: str) -> Company:
@@ -88,7 +88,8 @@ def review_of(v: Visitor) -> Review | None:
 
 class VisitorOut(BaseModel):
     id: int
-    id_type: str
+    id_type_id: int
+    id_type_name: str
     id_number_masked: str
     name: str
     phone: str | None
@@ -111,7 +112,7 @@ class VisitorEdit(BaseModel):
     phone: str | None = None
     email: str | None = None
     company_name: str | None = Field(default=None, max_length=255)
-    id_type: IdType | None = None  # omitted: keep the current ID (editing contact data needs no NIK access)
+    id_type_id: int | None = None  # omitted: keep the current ID (editing contact data needs no NIK access)
     id_number: str | None = None
 
     _blank = field_validator("phone", "email", "company_name", mode="before")(
@@ -122,11 +123,9 @@ class VisitorEdit(BaseModel):
     _email = field_validator("email")(lambda cls, v: v and validation.clean_email(v))
 
     @model_validator(mode="after")
-    def id_number_matches_type(self) -> "VisitorEdit":
-        if (self.id_type is None) != (self.id_number is None):
-            raise ValueError("id_type and id_number go together")
-        if self.id_type and self.id_number is not None:
-            self.id_number = validation.clean_id_number(self.id_type, self.id_number)
+    def id_number_with_type(self) -> "VisitorEdit":  # the number itself is checked against its type in edit_visitor
+        if (self.id_type_id is None) != (self.id_number is None):
+            raise ValueError("id_type_id and id_number go together")
         return self
 
 
@@ -141,7 +140,8 @@ def visitor_out(db: Session, v: Visitor, n: int | None = None, last: datetime | 
     company = db.get(Company, v.company_id) if v.company_id else None
     return VisitorOut(
         id=v.id,
-        id_type=v.id_type,
+        id_type_id=v.id_type_id,
+        id_type_name=id_type_name(db, v.id_type_id),
         id_number_masked=mask_id(v.id_number),
         name=v.name,
         phone=v.phone,
@@ -154,16 +154,63 @@ def visitor_out(db: Session, v: Visitor, n: int | None = None, last: datetime | 
     )
 
 
+class PersonHit(BaseModel):
+    """A visitor as the public kiosk may show it: never the full ID number or contact data."""
+
+    id: int
+    name: str
+    id_type_id: int
+    id_type_name: str
+    id_number_masked: str
+    company: str | None
+
+
+PEOPLE_LIMIT = 8
+
+
+def search_people(db: Session, q: str) -> list[PersonHit]:
+    """Kiosk pendamping picker: part of a name (3+ characters), or a complete ID number. A partial ID number finds
+    nothing, so the kiosk cannot be used to fish through NIKs."""
+    term = q.strip()
+    name_part = re.sub(r"[%_\\]", "", term).strip()  # no LIKE wildcards from a public screen
+    full_id = re.sub(r"\s", "", term).upper()
+    match = Visitor.id_number == full_id
+    if len(name_part) >= 3:  # what is left after removing wildcards: "%%%" must not match everyone
+        match = or_(match, Visitor.name.ilike(f"%{name_part}%"))
+    stmt = (
+        select(Visitor, Company.name)
+        .outerjoin(Company, Company.id == Visitor.company_id)
+        .outerjoin(_stats, _stats.c.visitor_id == Visitor.id)
+        .where(Visitor.deleted_at.is_(None), match)
+        .order_by(_stats.c.last.desc().nulls_last(), Visitor.name)
+        .limit(PEOPLE_LIMIT)
+    )
+    return [person_hit(v, company) for v, company in db.execute(stmt)]
+
+
+def person_hit(v: Visitor, company: str | None) -> PersonHit:
+    db = object_session(v)
+    assert db is not None
+    return PersonHit(
+        id=v.id,
+        name=v.name,
+        id_type_id=v.id_type_id,
+        id_type_name=id_type_name(db, v.id_type_id),
+        id_number_masked=mask_id(v.id_number),
+        company=company,
+    )
+
+
 NIK_CARDS = ("KTP", "SIM")  # since 2024 a renewed SIM carries the holder's NIK: one person, one visitor
 
 
 def find_visitor(db: Session, id_type: str, id_number: str, lock: bool = False) -> Visitor | None:
     """The live visitor with this number; KTP and SIM match each other (prefer the same card type)."""
-    types = NIK_CARDS if id_type in NIK_CARDS else (id_type,)
+    types = [id_type_id(db, c) for c in (NIK_CARDS if id_type in NIK_CARDS else (id_type,))]
     q = (
         db.query(Visitor)
-        .filter(Visitor.id_type.in_(types), Visitor.id_number == id_number, Visitor.deleted_at.is_(None))
-        .order_by(Visitor.id_type != id_type, Visitor.updated_at.desc())
+        .filter(Visitor.id_type_id.in_(types), Visitor.id_number == id_number, Visitor.deleted_at.is_(None))
+        .order_by(Visitor.id_type_id != id_type_id(db, id_type), Visitor.updated_at.desc())
     )
     return (q.with_for_update() if lock else q).first()
 
@@ -223,12 +270,15 @@ def edit_visitor(
     visitor_id: int, body: VisitorEdit, staff: Staff = Depends(require("visitor.edit")), db: Session = Depends(get_db)
 ) -> VisitorOut:
     v = get_visitor(db, visitor_id)
-    id_type, id_number = (body.id_type, body.id_number) if body.id_type else (v.id_type, v.id_number)
+    if body.id_type_id is not None and body.id_number is not None:
+        type_id, id_number = body.id_type_id, clean_number(db, body.id_type_id, body.id_number)[1]
+    else:
+        type_id, id_number = v.id_type_id, v.id_number
     clash = (
         db.query(Visitor)
         .filter(
             Visitor.id != v.id,
-            Visitor.id_type == id_type,
+            Visitor.id_type_id == type_id,
             Visitor.id_number == id_number,
             Visitor.deleted_at.is_(None),
         )
@@ -240,7 +290,7 @@ def edit_visitor(
         "name": body.name,
         "phone": body.phone,
         "email": body.email,
-        "id_type": id_type,
+        "id_type_id": type_id,
         "id_number": id_number,
         "company_id": resolve_company(db, body.company_name).id if body.company_name else None,
     }
@@ -265,3 +315,12 @@ def companies(q: str = Query(min_length=2, max_length=100), db: Session = Depend
         .limit(10)
     )
     return [CompanyOut(id=c.id, name=c.name) for c in rows]
+
+
+id_types_router = APIRouter(prefix="/id-types", tags=["visitors"])
+
+
+@id_types_router.get("", dependencies=[Depends(current_staff)])
+def list_id_types(db: Session = Depends(get_db)) -> list[IdTypeOut]:
+    """Identity types with their number rules, for the admin's forms (Daftarkan Tamu, visitor edit)."""
+    return [id_type_out(t) for t in id_types(db)]

@@ -8,7 +8,10 @@ from app.core.db import Base, Timestamps
 
 class AppUser(Timestamps, Base):
     __tablename__ = "app_user"
-    __table_args__ = (Index("uq_app_user_username", text("lower(username)"), unique=True),)
+    # Unique among live accounts only: a deleted account keeps its username, a new one may reuse it.
+    __table_args__ = (
+        Index("uq_app_user_username", text("lower(username)"), unique=True, postgresql_where=text("active")),
+    )
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     username: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(150))

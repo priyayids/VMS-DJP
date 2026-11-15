@@ -54,26 +54,53 @@ def test_password_reset_lets_user_log_in(client, db):
     assert r.status_code == 200
 
 
-def test_cannot_deactivate_last_active_super_admin(client, db):
+def test_cannot_delete_or_demote_last_active_super_admin(client, db):
     for u in db.query(AppUser).all():  # only our admin may be an active super admin in this test
         u.active = False
     admin = make_user(db)
     h = auth_header(admin)
-    r = client.put(
-        f"/api/v1/users/{admin.id}", headers=h, json={"name": admin.name, "role_id": admin.role_id, "active": False}
-    )
+    other = make_user(db)
+    other.active = False  # a deleted super admin does not count
+    db.flush()
+    r = client.put(f"/api/v1/users/{admin.id}", headers=h, json={"name": admin.name, "role_id": rid(db, "SECURITY")})
     assert (r.status_code, r.json()["detail"]) == (409, "last_admin")
-    r = client.put(
-        f"/api/v1/users/{admin.id}",
-        headers=h,
-        json={"name": admin.name, "role_id": rid(db, "SECURITY"), "active": True},
+    second = make_user(db)
+    assert client.delete(f"/api/v1/users/{second.id}", headers=h).status_code == 204
+    second.active = True
+    db.flush()
+    helper = auth_header(second)
+    assert client.delete(f"/api/v1/users/{admin.id}", headers=helper).status_code == 204
+    assert (client.delete(f"/api/v1/users/{second.id}", headers=helper).json()["detail"]) == "self_delete"
+
+
+def test_delete_hides_user_keeps_row_and_blocks_login(client, db):
+    h = auth_header(make_user(db))
+    uid = new_user(client, h, db).json()["id"]
+    assert client.delete(f"/api/v1/users/{uid}", headers=h).status_code == 204
+    assert "dewi.pkl" not in [u["username"] for u in client.get("/api/v1/users", headers=h).json()["items"]]
+    assert db.get(AppUser, uid) is not None  # soft delete: history keeps pointing at this row
+    assert (
+        client.post("/api/v1/auth/login", json={"username": "dewi.pkl", "password": "long-enough-1"}).status_code == 401
     )
-    assert (r.status_code, r.json()["detail"]) == (409, "last_admin")
-    make_user(db)  # a second active super admin makes it allowed
-    r = client.put(
-        f"/api/v1/users/{admin.id}", headers=h, json={"name": admin.name, "role_id": admin.role_id, "active": False}
+    assert (
+        client.put(f"/api/v1/users/{uid}", headers=h, json={"name": "Dewi", "role_id": rid(db, "SECURITY")}).status_code
+        == 404
     )
-    assert r.status_code == 200
+    assert db.query(AuditEvent).filter_by(entity_type="user", action="DELETE", entity_id=uid).count() == 1
+
+
+def test_readding_deleted_username_creates_a_new_account(client, db):
+    h = auth_header(make_user(db))
+    old = new_user(client, h, db).json()["id"]
+    client.delete(f"/api/v1/users/{old}", headers=h)
+    r = new_user(client, h, db, "DEWI.pkl", password="back-again-pass")
+    assert r.status_code == 201 and r.json()["id"] != old
+    assert db.get(AppUser, old).active is False  # the old account and its history stay as they were
+    login = {"username": "dewi.pkl", "password": "back-again-pass"}
+    assert client.post("/api/v1/auth/login", json=login).json()["user"]["id"] == r.json()["id"]
+    assert client.post("/api/v1/auth/login", json=login | {"password": "long-enough-1"}).status_code == 401
+    assert [u["id"] for u in client.get("/api/v1/users", headers=h).json()["items"]].count(r.json()["id"]) == 1
+    assert new_user(client, h, db, "dewi.pkl").json()["detail"] == "username_taken"
 
 
 def test_user_endpoints_require_user_manage(client, db):
@@ -101,7 +128,7 @@ def test_delegated_admin_cannot_promote_to_super_admin(client, db):
     r = client.put(
         f"/api/v1/users/{helper.id}",
         headers=h,
-        json={"name": helper.name, "role_id": rid(db, "SUPER_ADMIN"), "active": True},
+        json={"name": helper.name, "role_id": rid(db, "SUPER_ADMIN")},
     )
     assert (r.status_code, r.json()["detail"]) == (403, "system_role_required")
     r = (
@@ -125,11 +152,10 @@ def test_delegated_admin_cannot_touch_super_admin_accounts(client, db):
         == 403
     )
     assert (
-        client.put(
-            f"/api/v1/users/{admin.id}", headers=h, json={"name": "x y", "role_id": admin.role_id, "active": False}
-        ).status_code
+        client.put(f"/api/v1/users/{admin.id}", headers=h, json={"name": "x y", "role_id": admin.role_id}).status_code
         == 403
     )
+    assert client.delete(f"/api/v1/users/{admin.id}", headers=h).status_code == 403
 
 
 def test_delegated_admin_cannot_grant_permissions_they_lack(client, db):

@@ -7,7 +7,7 @@ from app.core.db import Base, Timestamps
 from app.visitors.models import _in
 
 STATUSES = ("PENDING", "APPROVED", "REJECTED", "CANCELLED")
-ENTRY_MODES = ("SCAN", "CAMERA", "MANUAL")
+ENTRY_MODES = ("SCAN", "CAMERA", "MANUAL", "STAFF", "API")  # STAFF: an employee in the admin; API: integration
 
 
 class VisitRequest(Timestamps, Base):
@@ -23,7 +23,7 @@ class VisitRequest(Timestamps, Base):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     ticket_code: Mapped[str] = mapped_column(String(20), unique=True)
     visitor_id: Mapped[int] = mapped_column(ForeignKey("visitor.id"))
-    company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"))
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("company.id"), index=True)
     purpose_id: Mapped[int | None] = mapped_column(ForeignKey("visit_purpose.id"))
     floor_id: Mapped[int | None] = mapped_column(ForeignKey("floor.id"))
     start_date: Mapped[date] = mapped_column(Date)
@@ -34,9 +34,16 @@ class VisitRequest(Timestamps, Base):
     decided_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reject_reason: Mapped[str | None] = mapped_column(Text)
-    escort_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))
-    seksi_pkl_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
-    kiosk_id: Mapped[int | None] = mapped_column(ForeignKey("kiosk_device.id"))
+    escort_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))  # old visits' pendamping
+    seksi_pkl_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # old visits' Seksi PERKASA
+    # Kiosk since 2026-11: the pendamping is a person from visitor data; Seksi PERKASA comes from Master Data.
+    escort_visitor_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("visitor.id"), index=True)
+    seksi_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))
+    kiosk_id: Mapped[int | None] = mapped_column(ForeignKey("kiosk_device.id"), index=True)
+    api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_key.id"), index=True)  # entry_mode API
+    registered_by: Mapped[int | None] = mapped_column(
+        ForeignKey("app_user.id"), index=True
+    )  # the employee, for STAFF visits
     entry_mode: Mapped[str | None] = mapped_column(String(10))
     legacy_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
 

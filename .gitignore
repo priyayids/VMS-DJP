@@ -27,3 +27,6 @@ deploy/server-windows/.env
 deploy/server-windows/legacy/
 deploy/server-windows/logs/
 deploy/server-windows/vms-root.crt
+
+# build caches
+*.tsbuildinfo

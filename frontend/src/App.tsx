@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
+import { MonitorX, ServerOff } from "lucide-react";
 import { LangContext, translate, type Lang } from "./i18n";
 import { FlowContext, ORDER, type Flow } from "./flow";
+import { KioskCrashGuard } from "./KioskCrash";
 import { emptyDraft, type Draft, type Screen } from "./types";
 import { Saver } from "./screens/Saver";
 import { IdType } from "./screens/IdType";
@@ -155,7 +157,8 @@ export default function App() {
 
   const Current = SCREENS[screen];
   const t = (k: string, v?: Record<string, number>) => translate(lang, k, v);
-  const blocked = !kioskEnrolled() ? "notEnrolled" : !options ? (offline ? "offline" : "loading") : null;
+  // Offline also blocks the screensaver once masters are loaded, so no visitor starts a form that can't be sent.
+  const blocked = !kioskEnrolled() ? "notEnrolled" : offline && (atSaver || !options) ? "offline" : !options ? "loading" : null;
 
   return (
     <LangContext.Provider value={{ lang, setLang }}>
@@ -166,14 +169,25 @@ export default function App() {
               <div className="kiosk-blocked">
                 {blocked !== "loading" && (
                   <>
-                    <h1>{t(`kiosk.${blocked}`)}</h1>
-                    <p>{t(`kiosk.${blocked}Sub`)}</p>
+                    <img src="/logo-djp.png" alt="Kementerian Keuangan · Direktorat Jenderal Pajak" className="logo-lg" />
+                    <div className="kiosk-blocked-body" role="alert">
+                      <span className="kiosk-blocked-ico" aria-hidden="true">
+                        {blocked === "offline" ? <ServerOff size={88} strokeWidth={1.75} /> : <MonitorX size={88} strokeWidth={1.75} />}
+                      </span>
+                      <h1>{t(`kiosk.${blocked}`)}</h1>
+                      <p>{t(`kiosk.${blocked}Sub`)}</p>
+                    </div>
+                    {blocked === "offline" && (
+                      <p className="kiosk-blocked-retry" role="status"><span className="kiosk-dots" aria-hidden="true"><i /><i /><i /></span>{t("kiosk.offlineRetry")}</p>
+                    )}
                   </>
                 )}
               </div>
             ) : (
               <OptionsContext.Provider value={options}>
-                <Current key={screen} />
+                <KioskCrashGuard>
+                  <Current key={screen} />
+                </KioskCrashGuard>
               </OptionsContext.Provider>
             )}
             {idleLeft !== null && (

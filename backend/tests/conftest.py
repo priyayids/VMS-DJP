@@ -71,16 +71,30 @@ from app.visits.models import VisitRequest  # noqa: E402
 _seq = iter(range(1, 10**9))
 
 
+def type_id(code: str) -> int:
+    """The id of an identity type (tests name types by code for readability; the API takes ids)."""
+    with get_engine().connect() as c:
+        return c.execute(text("SELECT id FROM id_type WHERE code = :c"), {"c": code}).scalar_one()
+
+
+def with_type_id(body: dict) -> dict:
+    """A request body written with "id_type": "KTP" → "id_type_id": <id>, as the API expects."""
+    if "id_type" in body:
+        body = dict(body)
+        body["id_type_id"] = type_id(body.pop("id_type"))
+    return body
+
+
 def make_visitor(db, **kw) -> Visitor:
     n = next(_seq)
-    v = Visitor(
-        id_type="KTP",
-        id_number=f"{3174000000000000 + n}",
-        name=f"VISITOR {n}",
-        phone="081234567890",
-        email=f"v{n}@contoh.co.id",
-        **kw,
-    )
+    kw["id_type_id"] = type_id(kw.pop("id_type", "KTP"))
+    defaults = {
+        "id_number": f"{3174000000000000 + n}",
+        "name": f"VISITOR {n}",
+        "phone": "081234567890",
+        "email": f"v{n}@contoh.co.id",
+    }
+    v = Visitor(**(defaults | kw))
     db.add(v)
     db.flush()
     return v
@@ -166,6 +180,7 @@ def make_pending(db, kiosk_id: int, id_type: str = "KTP", source: str = "SCANNER
     from app.core import clock
     from app.documents import storage
     from app.documents.models import PendingDocument
+    from app.visitors.models import id_type_id
 
     buf = io.BytesIO()
     Image.new("RGB", (100, 63), "white").save(buf, "JPEG")
@@ -175,7 +190,7 @@ def make_pending(db, kiosk_id: int, id_type: str = "KTP", source: str = "SCANNER
     p = PendingDocument(
         token=token,
         kiosk_id=kiosk_id,
-        id_type=id_type,
+        id_type_id=id_type_id(db, id_type),  # via the given session: the e2e scripts use their own database
         source=source,
         sha256=storage.sha256(buf.getvalue()),
         storage_key=key,
@@ -189,3 +204,11 @@ def make_pending(db, kiosk_id: int, id_type: str = "KTP", source: str = "SCANNER
         p.created_at = clock.now() - timedelta(minutes=age_minutes)
         db.flush()
     return token
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    """Rate-limit counters use their own connection (outside the per-test rollback): start each test clean."""
+    yield
+    with get_engine().begin() as c:
+        c.execute(text("DELETE FROM rate_limit"))

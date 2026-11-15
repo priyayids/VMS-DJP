@@ -12,7 +12,7 @@ from app.ocr import router as ocr_router
 from app.ocr.engine import Line
 from app.visitors.models import Visitor
 from app.visits.models import VisitDevice
-from tests.conftest import auth_header, make_kiosk, make_user, make_visit
+from tests.conftest import auth_header, make_kiosk, make_user, make_visit, type_id, with_type_id
 from tests.ocr.conftest import render
 
 NIK = "3175041102870002"
@@ -52,7 +52,7 @@ def ocr(client, kiosk, images, **kw):
     return client.post(
         "/api/v1/kiosk/ocr",
         headers=kiosk,
-        json={"id_type": "KTP", "source": "SCANNER", "images": [b64(i) for i in images]} | kw,
+        json=with_type_id({"id_type": "KTP", "source": "SCANNER", "images": [b64(i) for i in images]} | kw),
     )
 
 
@@ -63,7 +63,7 @@ def test_ocr_returns_fields_and_token(client, db, kiosk, fake_ocr, media):
     assert body["fields"]["id_number"] == NIK and body["fields"]["name"] == "BUDI CONTOH"
     assert body["returning"] is None and body["warnings"] == []
     pending = db.query(PendingDocument).filter_by(token=body["document_token"]).one()
-    assert (pending.source, pending.id_type) == ("SCANNER", "KTP")
+    assert (pending.source, pending.id_type_id) == ("SCANNER", type_id("KTP"))
     assert body["template"] == pending.ocr["template"] == "KTP-el"  # which card format was read stays with the image
     assert (media / pending.storage_key).is_file()
     assert len(list((media / "pending").iterdir())) == 1  # only the data side is kept
@@ -83,18 +83,20 @@ def test_oversized_and_non_image_rejected(client, kiosk, monkeypatch):
     r = client.post(
         "/api/v1/kiosk/ocr",
         headers=kiosk,
-        json={"id_type": "KTP", "source": "SCANNER", "images": [b64(b"not an image")]},
+        json={"id_type_id": type_id("KTP"), "source": "SCANNER", "images": [b64(b"not an image")]},
     )
     assert (r.status_code, r.json()["detail"]) == (422, "invalid_image")
     bad_b64 = client.post(
-        "/api/v1/kiosk/ocr", headers=kiosk, json={"id_type": "KTP", "source": "SCANNER", "images": ["%%%"]}
+        "/api/v1/kiosk/ocr", headers=kiosk, json={"id_type_id": type_id("KTP"), "source": "SCANNER", "images": ["%%%"]}
     )
     assert bad_b64.status_code == 422
     assert ocr(client, kiosk, [FRONT, FRONT, FRONT]).status_code == 422
 
 
 def test_returning_visitor_prefill(client, db, kiosk, fake_ocr):
-    v = Visitor(id_type="KTP", id_number=NIK, name="BUDI CONTOH", phone="081234567890", email="b@contoh.test")
+    v = Visitor(
+        id_type_id=type_id("KTP"), id_number=NIK, name="BUDI CONTOH", phone="081234567890", email="b@contoh.test"
+    )
     db.add(v)
     db.flush()
     visit = make_visit(db, visitor_id=v.id, details="Monitoring UPS")
@@ -122,7 +124,9 @@ def test_expired_pending_purged(client, db, kiosk, fake_ocr, media, monkeypatch)
     old = db.query(PendingDocument).filter_by(token=token).one()
     real_now = clock.now
     monkeypatch.setattr(clock, "now", lambda: real_now() + timedelta(hours=2))
-    ocr(client, kiosk, [FRONT])
+    from app.documents.cleanup import purge_temporary
+
+    purge_temporary(db)  # the scheduled cleanup (every 15 minutes), not the next scan
     assert db.query(PendingDocument).filter_by(token=token).count() == 0
     assert not (media / old.storage_key).exists()
 
@@ -131,7 +135,7 @@ def test_requires_kiosk(client, db):
     r = client.post(
         "/api/v1/kiosk/ocr",
         headers=auth_header(make_user(db)),
-        json={"id_type": "KTP", "source": "SCANNER", "images": [b64(FRONT)]},
+        json={"id_type_id": type_id("KTP"), "source": "SCANNER", "images": [b64(FRONT)]},
     )
     assert r.status_code == 401
 
@@ -147,7 +151,9 @@ def test_extreme_aspect_ratio_image_is_not_a_500(client, kiosk):
 
 
 def _visitor(db):
-    v = Visitor(id_type="KTP", id_number=NIK, name="BUDI CONTOH", phone="081234567890", email="budi@contoh.test")
+    v = Visitor(
+        id_type_id=type_id("KTP"), id_number=NIK, name="BUDI CONTOH", phone="081234567890", email="budi@contoh.test"
+    )
     db.add(v)
     db.flush()
     return v
@@ -206,3 +212,24 @@ def test_returning_prefill_includes_the_latest_face_photo(client, db, kiosk, fak
     db.flush()
     photo = ocr(client, kiosk, [FRONT]).json()["returning"]["face_photo"]
     assert photo == "data:image/jpeg;base64," + base64.b64encode(b"new-photo").decode()
+
+
+def test_manual_number_lookup_prefills_like_a_scan_and_is_audited(client, db, kiosk):
+    from app.audit.models import AuditEvent
+
+    v = _visitor(db)
+    look = lambda **b: client.post("/api/v1/kiosk/returning", json={"id_type_id": type_id("KTP")} | b, headers=kiosk)  # noqa: E731
+    r = look(id_number=v.id_number)
+    assert r.status_code == 200
+    found = r.json()
+    assert (found["name"], found["phone"], found["email"]) == (v.name, "081234567890", "budi@contoh.test")
+    e = db.query(AuditEvent).filter_by(action="KIOSK_RETURNING_LOOKUP", entity_id=v.id).one()
+    assert e.detail == {"via": "manual"}  # told apart from scan lookups in the activity log
+    assert look(id_number="3175 0411 0287 0099").json() is None  # a new visitor: nothing to fill
+    assert look(id_number="31750411").status_code == 422  # only a complete, well-formed number is looked up
+    assert (
+        client.post(
+            "/api/v1/kiosk/returning", json={"id_type_id": type_id("KTP"), "id_number": v.id_number}
+        ).status_code
+        == 401
+    )

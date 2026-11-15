@@ -5,6 +5,39 @@ export type Errors = Partial<Record<string, string>>;
 
 const digits = (s: string) => s.replace(/\D/g, "");
 
+/** Max characters per kiosk field; the server enforces the same (RegisterIn in backend/app/visits/service.py).
+ *  A limit only caps the length: anything shorter that passes its rule below is accepted. */
+export const MAX = {
+  name: 100,
+  phone: 14, // 08 + 7..12 digits, after cleanPhone
+  email: 100,
+  company: 100,
+  details: 500,
+  docNumber: 50,
+  deviceType: 50,
+  deviceBrand: 50,
+  devicePurpose: 100,
+} as const;
+
+/** Phone as typed or pasted -> one form: digits only, +62/62 -> 0, capped at MAX.phone (same as normalize_phone on
+ *  the server). Applied while typing, so the field can never hold more than the rule accepts. */
+export const cleanPhone = (raw: string) => {
+  const d = digits(raw);
+  return (d.startsWith("62") ? "0" + d.slice(2) : d).slice(0, MAX.phone);
+};
+
+/** Characters each ID type accepts, applied while typing (lengths: ID_MAX). */
+export const cleanIdNumber = (type: string | null, raw: string) =>
+  type === "KTP" || type === "SIM" || type === "NIP" ? digits(raw)
+  : type === "PASPOR" ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  : raw.toUpperCase().replace(/[^A-Z0-9 -]/g, "");
+/** The same cleaning driven by the server's rule data (admin forms, which do not know the type codes). */
+export const cleanByCharset = (charset: "digits" | "alnum" | "alnum_dash", raw: string) =>
+  charset === "digits" ? digits(raw)
+  : charset === "alnum" ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "")
+  : raw.toUpperCase().replace(/[^A-Z0-9 -]/g, "");
+export const ID_MAX: Record<string, number> = { KTP: 16, SIM: 16, NIP: 18, PASPOR: 9, LAINNYA: 30 };
+
 export function idNumberError(d: Draft): string | undefined {
   const v = d.idNumber.trim();
   if (!v) return "err.required";
@@ -21,7 +54,7 @@ export function personalErrors(d: Draft): Errors {
   if (d.name.trim().length < 3) e.name = "err.name";
   const id = idNumberError(d);
   if (id) e.idNumber = id;
-  if (!/^08\d{7,12}$/.test(digits(d.phone).replace(/^62/, "0"))) e.phone = "err.phone";
+  if (!/^08\d{7,12}$/.test(cleanPhone(d.phone))) e.phone = "err.phone";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email.trim())) e.email = "err.email";
   if (!d.company.trim()) e.company = "err.required";
   return e;
@@ -42,7 +75,7 @@ export function deviceErrors(d: Draft): Errors {
   const e: Errors = {};
   if (d.bringsDevices === null) e.bringsDevices = "err.pick";
   if (!d.bringsDevices) return e;
-  if (!d.staffId) e.staffId = "err.pick";
+  if (!d.escort) e.escort = "err.pickPerson";
   if (!d.seksiPkl) e.seksiPkl = "err.pick";
   d.devices.forEach((r, i) => {
     (["type", "brand", "purpose"] as const).forEach((k) => {

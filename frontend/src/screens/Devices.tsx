@@ -2,15 +2,16 @@ import { useState } from "react";
 import { Laptop, Plus, Trash2, X } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
-import { ErrorText, Field, NavFooter, OptionCard, Shell } from "../ui";
+import { ErrorText, Field, NavFooter, OptionCard, PersonSearch, Select, Shell, Suggest } from "../ui";
+import { searchPeople } from "../api/kiosk";
 import { useOptions } from "../kioskData";
-import { deviceErrors, hasErrors } from "../validation";
+import { deviceErrors, hasErrors, MAX } from "../validation";
 import { emptyDevice, type DeviceRow } from "../types";
 
 export function Devices() {
   const t = useT();
   const { draft, update, next } = useFlow();
-  const { device_types, device_brands, escort_staff, seksi_pkl } = useOptions();
+  const { device_types, device_brands, seksi_pkl } = useOptions();
   const [tried, setTried] = useState(false);
   const errors = tried ? deviceErrors(draft) : {};
 
@@ -42,8 +43,6 @@ export function Devices() {
 
       {draft.bringsDevices && (
         <div className="reveal stack">
-          <datalist id="device-types">{device_types.map((v) => <option key={v.id} value={v.name} />)}</datalist>
-          <datalist id="device-brands">{device_brands.map((v) => <option key={v.id} value={v.name} />)}</datalist>
 
           {draft.devices.map((row, i) => (
             <div className="card device" key={i}>
@@ -59,15 +58,16 @@ export function Devices() {
                 )}
               </div>
               <div className="grid2 tight">
+                {/* free text with suggestions: a native <datalist> pops up outside the kiosk canvas at desktop size */}
                 <Field required label={t("dev.type")} error={errors[`dev.${i}.type`]}>
-                  <input className="input" list="device-types" value={row.type} onChange={(e) => setRow(i, { type: e.target.value })} />
+                  <Suggest value={row.type} maxLength={MAX.deviceType} onChange={(v) => setRow(i, { type: v })} options={device_types.map((v) => v.name)} />
                 </Field>
                 <Field required label={t("dev.brand")} error={errors[`dev.${i}.brand`]}>
-                  <input className="input" list="device-brands" value={row.brand} onChange={(e) => setRow(i, { brand: e.target.value })} />
+                  <Suggest value={row.brand} maxLength={MAX.deviceBrand} onChange={(v) => setRow(i, { brand: v })} options={device_brands.map((v) => v.name)} />
                 </Field>
               </div>
-              <Field required label={t("dev.purpose")} error={errors[`dev.${i}.purpose`]}>
-                <input className="input" value={row.purpose} onChange={(e) => setRow(i, { purpose: e.target.value })} />
+              <Field required label={t("dev.purpose")} error={errors[`dev.${i}.purpose`]} count={{ used: row.purpose.length, max: MAX.devicePurpose }}>
+                <textarea className="input area" rows={3} value={row.purpose} maxLength={MAX.devicePurpose} onChange={(e) => setRow(i, { purpose: e.target.value })} />
               </Field>
             </div>
           ))}
@@ -77,17 +77,12 @@ export function Devices() {
           </button>
 
           <div className="card grid2 tight">
-            <Field required label={t("dev.staff")} error={errors.staffId}>
-              <select className="input" value={draft.staffId} onChange={(e) => update({ staffId: e.target.value })}>
-                <option value="">{t("dev.choose")}</option>
-                {escort_staff.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-              </select>
+            <Field required label={t("dev.staff")} error={errors.escort}>
+              <PersonSearch value={draft.escort} onChange={(p) => update({ escort: p })} search={searchPeople} />
             </Field>
             <Field required label={t("dev.seksi")} error={errors.seksiPkl}>
-              <select className="input" value={draft.seksiPkl} onChange={(e) => update({ seksiPkl: e.target.value })}>
-                <option value="">{t("dev.choose")}</option>
-                {seksi_pkl.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
-              </select>
+              <Select value={draft.seksiPkl} onChange={(v) => update({ seksiPkl: v })} placeholder={t("dev.choose")}
+                options={seksi_pkl.map((s) => ({ value: String(s.id), label: s.name }))} />
             </Field>
           </div>
         </div>

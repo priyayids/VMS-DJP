@@ -21,7 +21,7 @@ from app.legacy.models import LegacyAttendanceArchive
 from app.legacy.report import Report
 from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
 from app.rbac.models import Role
-from app.visitors.models import Visitor, VisitorDocument
+from app.visitors.models import Visitor, VisitorDocument, id_type_id
 from app.visitors.router import resolve_company
 from app.visitors.validation import clean_id_number
 from app.visits.models import Attendance, VisitDevice, VisitRequest
@@ -161,7 +161,11 @@ def _upsert_visitor(ctx: Ctx, have: dict[int, Any], row: Any, number: str | None
     kind = t.id_type(row["identity_type"])
     visitor = have.get(row["id"])
     if visitor is None and number:  # adopt a visitor registered in the new system with the same ID
-        visitor = ctx.db.query(Visitor).filter_by(id_type=kind, id_number=number, deleted_at=None).one_or_none()
+        visitor = (
+            ctx.db.query(Visitor)
+            .filter_by(id_type_id=id_type_id(ctx.db, kind), id_number=number, deleted_at=None)
+            .one_or_none()
+        )
     if visitor is None:
         visitor = Visitor()
         ctx.db.add(visitor)
@@ -169,7 +173,7 @@ def _upsert_visitor(ctx: Ctx, have: dict[int, Any], row: Any, number: str | None
         valid = bool(number) and clean_id_number(kind, number) == number
     except ValueError:
         valid = False
-    visitor.legacy_id, visitor.id_type, visitor.id_number = row["id"], kind, number
+    visitor.legacy_id, visitor.id_type_id, visitor.id_number = row["id"], id_type_id(ctx.db, kind), number
     visitor.name = " ".join((row["name"] or "(tanpa nama)").split())[:150]
     visitor.phone = normalize_phone(row["phone_number"] or "") or None
     visitor.email = (row["email"] or "").strip() or None

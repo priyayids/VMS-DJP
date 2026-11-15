@@ -5,15 +5,15 @@ import { useLoad } from "../useLoad";
 import { DateCell, EventCell, TextCell } from "../cells";
 import { personName } from "../format";
 import { activity, ACTIVITY_CODES } from "../labels";
-import { Card, fmtDate, PageHeader, SearchInput, Table } from "../ui";
+import { Card, fmtDate, PageHeader, SearchInput, Table, usePaging } from "../ui";
 
 const FIELD: Record<string, string> = {
-  name: "nama", phone: "no. HP", email: "email", id_type: "jenis identitas", id_number: "no. identitas",
-  company_id: "instansi", role_id: "peran", active: "status aktif", password: "kata sandi", photo: "foto profil",
+  name: "nama", phone: "no. HP", email: "email", id_type: "jenis identitas", id_type_id: "jenis identitas", id_number: "no. identitas",
+  company_id: "instansi", role_id: "role", active: "status aktif", password: "kata sandi", photo: "foto profil",
   description: "keterangan", sort_order: "urutan",
 };
 const MASTER: Record<string, string> = {
-  floors: "lantai", purposes: "keperluan", "escort-staff": "pendamping", "device-types": "jenis perangkat", "device-brands": "merek perangkat",
+  floors: "lantai", purposes: "keperluan", "escort-staff": "Seksi PERKASA", "device-types": "jenis perangkat", "device-brands": "merek perangkat",
 };
 const STATUS: Record<string, string> = { APPROVED: "disetujui", PENDING: "menunggu", REJECTED: "ditolak", CANCELLED: "dibatalkan" };
 
@@ -44,7 +44,9 @@ function describe(a: AuditOut): string {
     case "LOGIN user": return "Masuk ke dashboard admin";
     case "LOGIN_FAILED user": return `Percobaan masuk gagal dengan username "${str(d.username)}"`;
     case "CREATE user": return `Menambah pengguna ${who}` + (str(d.username) ? ` (@${d.username})` : "");
+    case "DELETE user": return `Menghapus pengguna ${who}` + (str(d.username) ? ` (@${d.username})` : "");
     case "UPDATE user":
+      if (d.restored) return `Memulihkan akun pengguna ${who}`;
       if (changed === "kata sandi") return `Mengganti kata sandi ${who}`;
       if (changed === "foto profil") return `Mengganti foto profil ${who}`;
       return `Mengubah pengguna ${who}` + (changed ? `: ${changed}` : "");
@@ -54,10 +56,10 @@ function describe(a: AuditOut): string {
     case "KIOSK_RETURNING_LOOKUP visitor": return `Kiosk mengenali ${who} sebagai pengunjung lama dan mengisi datanya otomatis`;
     case "CREATE master": return `Menambah ${master} "${str(d.name)}"`;
     case "UPDATE master": return `Mengubah ${master} "${str(d.name)}"` + (changed ? `: ${changed}` : "");
-    case "CREATE role": return `Membuat peran ${who}` + (Array.isArray(d.permissions) ? ` dengan ${d.permissions.length} hak akses` : "");
+    case "CREATE role": return `Membuat role ${who}` + (Array.isArray(d.permissions) ? ` dengan ${d.permissions.length} permission` : "");
     case "UPDATE role": {
       const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
-      return `Mengubah hak akses peran ${who}: ${n(d.added)} ditambah, ${n(d.removed)} dicabut`;
+      return `Mengubah permission role ${who}: ${n(d.added)} ditambah, ${n(d.removed)} dicabut`;
     }
   }
   return [activity(a.action).label, who].filter(Boolean).join(" ") + ticket; // an action added later
@@ -68,26 +70,30 @@ export function Log() {
   const [action, setAction] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  // shortcut: newest 200 events per filter; narrow by date/action to look further back
-  const { data, error } = useLoad(() => api.audit({ q, action, from, to, limit: 200 }), [q, action, from, to]);
+  const pg = usePaging("log", 15, [q, action, from, to]);
+  const { data, error } = useLoad(() => api.audit({ q, action, from, to, limit: pg.limit, offset: pg.offset }), [q, action, from, to, pg.limit, pg.offset]);
 
   return (
     <>
-      <PageHeader title="Log Aktivitas" sub="Jejak audit seluruh tindakan petugas dan kiosk. Tidak dapat diubah atau dihapus." />
+      <PageHeader title="Log Aktivitas" sub="Catatan seluruh aktivitas petugas dan kiosk." />
       <Card pad={false}>
         <div className="a-toolbar">
-          <select className="a-input sm" value={action} onChange={(e) => setAction(e.target.value)} aria-label="Filter aktivitas">
-            <option value="">Semua aktivitas</option>
-            {ACTIVITY_CODES.map((code) => <option key={code} value={code}>{activity(code).label}</option>)}
-          </select>
-          <input className="a-input sm" type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Dari tanggal" />
-          <input className="a-input sm" type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Sampai tanggal" />
+          <div className="a-row tight wrap">
+            <select className="a-input sm" value={action} onChange={(e) => setAction(e.target.value)} aria-label="Filter aktivitas">
+              <option value="">Semua aktivitas</option>
+              {ACTIVITY_CODES.map((code) => <option key={code} value={code}>{activity(code).label}</option>)}
+            </select>
+            <input className="a-input sm" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="Dari tanggal" />
+            <span className="a-muted small">s/d</span>
+            <input className="a-input sm" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="Sampai tanggal" />
+          </div>
           <SearchInput value={q} onChange={setQ} placeholder="Cari pengguna atau keterangan…" />
         </div>
         {error && <p className="a-error block">{error}</p>}
         <Table
           rows={data?.items ?? []}
-          pageSize={15}
+          paging={pg}
+          total={data?.total ?? 0}
           columns={[
             { key: "t", header: "Waktu", width: 180, align: "right", render: (a) => <DateCell value={a.at} /> },
             { key: "u", header: "Pengguna", width: 200, render: (a) => <TextCell value={a.actor_name} kind="person" /> },
