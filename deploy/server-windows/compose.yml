@@ -7,11 +7,25 @@ x-api-env: &api-env
   VMS_MIGRATION_DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD}@db:5432/vms
   VMS_TIMEZONE: Asia/Jakarta
   TZ: Asia/Jakarta  # local timestamps in logs and report folder names
+  # Kartu Visitor (building-floor VMS, read only): empty URL keeps it off. See docs/building-db.md.
+  VMS_BUILDING_DB_URL: ${VMS_BUILDING_DB_URL:-}
+  VMS_BUILDING_AREA_ID: ${VMS_BUILDING_AREA_ID:-}
+  VMS_BUILDING_INSTANSI_ID: ${VMS_BUILDING_INSTANSI_ID:-}
+  VMS_BUILDING_BADGE_PREFIX: ${VMS_BUILDING_BADGE_PREFIX:-T-}
+  VMS_BUILDING_MEDIA_URL: ${VMS_BUILDING_MEDIA_URL:-}
+  VMS_BACKUP_DIR: /backups  # listed (read only) in the maintenance report; docs/operations.md
+
+# Container logs (JSON lines from the API) rotate at 10 MB x 10 files per service. They are for troubleshooting;
+# the 12-month record for the maintenance report is in the database (health_check, server_error).
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "10" }
 
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: vms
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -39,9 +53,11 @@ services:
   api:
     image: djp-vms-api:${VMS_VERSION:-dev}
     restart: unless-stopped
+    logging: *logging
     environment: *api-env
     volumes:
       - media:/data/media
+      - ${BACKUP_DIR:-C:/VMS-Backups}:/backups:ro
     healthcheck:   # lets `up --wait` (vms.ps1 start/install/restore) return only once the API answers
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/version', timeout=3)"]
       interval: 5s
@@ -58,6 +74,7 @@ services:
       args:
         VITE_AGENT_URL: ${VITE_AGENT_URL:-http://127.0.0.1:8765}
     restart: unless-stopped
+    logging: *logging
     environment:
       VMS_SITE_ADDRESS: ${VMS_SITE_ADDRESS:-localhost}
       VMS_DEFAULT_SNI: ${VMS_DEFAULT_SNI:-localhost}

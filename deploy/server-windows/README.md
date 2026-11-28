@@ -4,14 +4,17 @@ One script, `vms.ps1`, installs and runs the whole server. The stack is `db` (Po
 upgrade) → `api` (FastAPI + OCR) → `web` (Caddy: HTTPS, the kiosk/admin UI, `/api` proxy).
 
 ## 1. Requirements
-- Windows Server 2019 or newer, 4 vCPU, 8 GB RAM, 50 GB disk (plus room for backups).
-- **Docker with Linux containers**: Docker Desktop with the WSL2 backend (or Docker Engine in WSL2/a Linux VM).
+- Windows 10/11 or Windows Server 2022, 4 vCPU, 8 GB RAM, 50 GB disk (plus room for backups).
+- **Docker with Linux containers**: Docker Desktop with the WSL2 backend. Windows Server 2019 has no WSL2, and Docker
+  does not list Windows Server as supported for Docker Desktop (licence: paid for large organisations). For those
+  cases see `deploy/OFFLINE.md` §3 (Hyper-V Ubuntu VM, without the vms.ps1 tools).
   - Docker must start by itself after a reboot. Docker Desktop runs only inside a logged-on session: enable
     *Settings → General → Start Docker Desktop when you sign in* **and Windows auto-logon** for the account that
     installs VMS (a dedicated local account; lock the console with a screen-lock policy).
   - The Windows account that runs Docker must be in the `docker-users` group.
 - A fixed IP address (or DNS name) for the server. Kiosks and the HTTPS certificate use it.
-- The repository on the server, for example `C:\DJP-VMS` (`git clone`, or copy the folder).
+- The repository on the server, for example `C:\DJP-VMS` (`git clone`, or copy the folder). Without internet: the
+  offline bundle instead (`deploy/OFFLINE.md`); `install.cmd` then loads the images from `images\`.
 
 ## 2. Install
 1. Open `C:\DJP-VMS\deploy\server-windows`.
@@ -30,7 +33,8 @@ upgrade) → `api` (FastAPI + OCR) → `web` (Caddy: HTTPS, the kiosk/admin UI, 
 What the installer does:
 - creates `.env` with three random secrets, readable only by Administrators and the installing/task account. The
   backup folder gets the same restriction;
-- builds the images, starts the stack and runs the database migrations;
+- sets `VMS_VERSION` in `.env` from the release's `VERSION` file, then loads the images from `images\` (offline
+  bundle) or builds them (needs internet), starts the stack and runs the database migrations;
 - creates the roles and the admin user;
 - registers two scheduled tasks:
   - **DJP VMS - Start at boot**: starts the stack. With Docker Desktop it runs one minute after the auto-logon,
@@ -46,19 +50,45 @@ re-registers the tasks.
 Check: open `https://<server address>/admin` and log in.
 
 ## 3. Daily operation
-Double-click **`start.cmd`** or **`stop.cmd`**. Everything else runs from PowerShell in this folder:
+Double-click **`start.cmd`** or **`stop.cmd`**. Double-click **`tools.cmd`** for a numbered menu: health check, live
+log, errors only, save logs, backup now, both monthly reports, open the reports or backup folder, restart. Every
+menu item is also a command, run from PowerShell in this folder:
 
 | Command | Does |
 |---|---|
+| `.\vms.ps1 menu` | The same menu as `tools.cmd` |
 | `.\vms.ps1 status` | Containers, API version, scheduled tasks, last backups |
+| `.\vms.ps1 health` | Status plus free disk, database size, newest backup age (red after 35 days), last health check, server errors and failed logins in the last 24 h, visits today, each kiosk's last connection |
 | `.\vms.ps1 start` / `stop` / `restart` | Start or stop the stack. Data is kept |
-| `.\vms.ps1 logs [api\|web\|db]` | Follow the logs (Ctrl+C to leave) |
+| `.\vms.ps1 live` | Follow the API log as readable lines in local time: status, path, duration, IP, request ID. Errors red, 4xx yellow |
+| `.\vms.ps1 errors` | Follow only server errors (status 5xx and logged errors, with traceback) |
+| `.\vms.ps1 save-logs [24]` | Save the last N hours (default 24) of all logs to `logs\export\` for a ticket |
+| `.\vms.ps1 logs [api\|web\|db]` | Follow the raw logs (Ctrl+C to leave) |
 | `.\vms.ps1 add-kiosk "Kiosk Lobi 2"` | New kiosk token (shown once) |
-| `.\vms.ps1 backup` | Back up now |
+| `.\vms.ps1 building-setup` | Kartu Visitor: set the building database connection in `.env`, restart, test (`deploy/OFFLINE.md` §5) |
+| `.\vms.ps1 check-building` | Kartu Visitor: test the connection and list the area/instansi codes and badge numbers seen today |
+| `.\vms.ps1 backup` | Full backup now, separate from the monthly schedule: `<BACKUP_DIR>\<date>_<time>_manual\` |
 | `.\vms.ps1 restore <backup folder>` | Restore a backup |
+| `.\vms.ps1 report [2026-11]` | Monthly maintenance report (PM/CM) to `reports\`; see `docs/operations.md` |
+| `.\vms.ps1 security-report [2026-11]` | Monthly security report to `reports\` |
 | `.\vms.ps1 uninstall` | Remove the scheduled tasks and stop. Data stays |
 
 Script logs: `logs\vms.log` (every action) and `logs\task.log` (scheduled task output).
+
+## Where the data lives
+| What | Where | Visible in Windows? |
+|---|---|---|
+| Database (visitors, visits, users, Log Aktivitas, health checks) | Docker volume `djp-vms_pgdata` | No: inside Docker Desktop's WSL2 disk |
+| ID card images, face photos, profile photos | Docker volume `djp-vms_media` (`/data/media` in the API) | No: same; a backup copies them out as `media.tgz` |
+| Local certificate authority | Docker volume `djp-vms_caddy_data` | No; backed up as `caddy-ca.tgz` |
+| Backups | `BACKUP_DIR` (default `C:\VMS-Backups`), plain Windows folders | Yes |
+| Reports | `reports\` next to this file | Yes |
+| Script logs and saved logs | `logs\` and `logs\export\` next to this file | Yes |
+| Container logs | Docker, rotated at 10 MB x 10 files per service | Through `live`, `errors`, `logs`, `save-logs` |
+
+Docker Desktop keeps its WSL2 disk on C: by default (*Settings → Resources → Advanced → Disk image location* moves
+it). Media stays in a Docker volume on purpose: a Windows folder mounted into the container is much slower and breaks
+the Linux file permissions the API relies on.
 
 ## 4. Backups
 - **When:** monthly, by the scheduled task. If the server was off on the 1st, the backup runs the next night. A
@@ -96,11 +126,12 @@ Caddy issues the HTTPS certificate from its own local CA. Every PC that opens th
 ## 6. Upgrade and rollback
 - **Upgrade:**
   1. `.\vms.ps1 backup`.
-  2. Update the code (`git pull`, or copy the new release).
-  3. Set the new `VMS_VERSION` in `.env`.
-  4. Run `install.cmd` again. `migrate` upgrades the schema before the API starts.
+  2. Update the code (`git pull`), or unpack the new offline bundle. A new bundle folder: copy the old `.env` into its
+     `deploy\server-windows\` first (install stops without it while the database exists, by design).
+  3. Run `install.cmd` again. It sets `VMS_VERSION` from the new `VERSION`; `migrate` upgrades the schema before the
+     API starts.
 - **Rollback:**
-  1. Set the previous `VMS_VERSION` and check out the matching code.
+  1. Go back to the previous release's folder or bundle (its `VERSION` is the old one), with the same `.env`.
   2. Run `install.cmd`.
   3. `.\vms.ps1 restore <the backup made before the upgrade>`. Downgrade migrations are not relied on.
 
@@ -134,7 +165,7 @@ buffer it or time it out. The server sends a keep-alive every 25 s.
 | File | Purpose |
 |---|---|
 | `vms.ps1` | The control script (all commands above) |
-| `install.cmd`, `start.cmd`, `stop.cmd` | Double-click shortcuts |
+| `install.cmd`, `start.cmd`, `stop.cmd`, `tools.cmd` | Double-click shortcuts (`tools.cmd`: the menu) |
 | `compose.yml` | The stack |
 | `.env.example` → `.env` | Settings and secrets (never commit `.env`) |
 | `api.Dockerfile`, `web.Dockerfile`, `Caddyfile` | Images and web server |

@@ -78,7 +78,22 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--name", required=True)
     d = sub.add_parser("seed-demo", help="invented demo data; refuses a database that already has visitors")
     d.add_argument("--days", type=int, default=180, help="days of visit history ending today (default 180)")
+    for name, what in (("maintenance-report", "preventive/corrective maintenance"), ("security-report", "security")):
+        r = sub.add_parser(name, help=f"monthly {what} report as an Excel file (docs/operations.md)")
+        r.add_argument("--month", required=True, help="e.g. 2026-11")
+        r.add_argument("--out", required=True, help="the .xlsx file to write")
+    sub.add_parser("check-building", help="test the building-floor VMS connection and show its values (read only)")
     args = parser.parse_args(argv)
+    if args.cmd == "check-building":  # needs no VMS database
+        from app.building.source import diagnose
+        from app.core import clock
+
+        failed = False
+        for passed, what, detail in diagnose(clock.today()):
+            mark = {True: "OK  ", False: "FAIL", None: "    "}[passed]
+            failed = failed or passed is False
+            print(f"{mark}  {what}: {detail}")
+        return 1 if failed else 0
 
     from app.core.db import get_engine
 
@@ -103,6 +118,20 @@ def main(argv: list[str] | None = None) -> int:
             token = seed_demo(db, password, days=args.days)
             print(f"demo staff password: {password}")
             print(f"demo kiosk token (shown once): {token}")
+        elif args.cmd in ("maintenance-report", "security-report"):
+            from pathlib import Path
+
+            from app.ops.reports import maintenance_report, period, security_report
+
+            try:
+                period(args.month)
+            except ValueError as e:
+                print(e, file=sys.stderr)
+                return 1
+            build = maintenance_report if args.cmd == "maintenance-report" else security_report
+            Path(args.out).write_bytes(build(db, args.month))
+            print(f"wrote {args.out}")
+            return 0  # read only: nothing to commit
         elif args.cmd == "create-api-key":
             print("API key (shown once, give it to the other system for X-Api-Key):", new_api_key(db, args.name)[1])
         else:

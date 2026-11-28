@@ -9,11 +9,20 @@
   stop       Stop the stack. Data is kept.
   restart    Stop, then start.
   status     Containers, API version, scheduled tasks, last backups.
-  logs       Follow logs. Optional service name: api, web, db.
+  menu       Numbered menu of the commands below (tools.cmd opens it with a double-click).
+  health     Status plus disk, database size, last backup age, last health check, errors in 24 h, kiosks.
+  logs       Follow the raw logs. Optional service name: api, web, db.
+  live       Follow the API log as readable lines (local time, status, path, duration, request ID).
+  errors     Follow only API errors (server errors and failed requests with status 5xx).
+  save-logs  Save the last hours of all logs to logs\export\ for a ticket: .\vms.ps1 save-logs 24
+  building-setup  Set the Kartu Visitor connection (building-floor VMS database) in .env, restart, test it.
+  check-building  Test that connection and list the values it sees (areas, instansi, badge numbers).
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the daily task) it only runs when this month has no monthly backup yet.
   restore    Restore a backup folder: .\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly
   add-kiosk  Create a kiosk token: .\vms.ps1 add-kiosk "Kiosk Lobi 2"
+  report     Monthly maintenance report (PM/CM) as Excel in reports\: .\vms.ps1 report 2026-11 (default: last month)
+  security-report  Monthly security report as Excel in reports\: .\vms.ps1 security-report 2026-11
   uninstall  Remove the scheduled tasks and stop the stack. Data volumes and backups stay.
 
 .EXAMPLE
@@ -22,7 +31,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('install', 'start', 'stop', 'restart', 'status', 'logs', 'backup', 'restore', 'add-kiosk', 'uninstall', 'help')]
+    [ValidateSet('install', 'start', 'stop', 'restart', 'status', 'health', 'logs', 'live', 'errors', 'save-logs', 'backup', 'restore',
+        'add-kiosk', 'report', 'security-report', 'menu', 'building-setup', 'check-building', 'uninstall', 'help')]
     [string]$Command = 'help',
     [Parameter(Position = 1)][string]$Arg,
     [switch]$IfDue
@@ -37,20 +47,28 @@ $LogDir = Join-Path $PSScriptRoot 'logs'
 
 function Say([string]$m) { Write-Host "==> $m" -ForegroundColor Cyan; Log $m }
 function Warn([string]$m) { Write-Host "WARNING: $m" -ForegroundColor Yellow; Log "WARNING: $m" }
-function Fail([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; Log "ERROR: $m"; exit 1 }
+function Fail([string]$m) {
+    Write-Host "ERROR: $m" -ForegroundColor Red; Log "ERROR: $m"
+    if ($script:InMenu) { throw $m }  # the menu shows the error and stays open
+    exit 1
+}
 function Log([string]$m) {
     New-Item -ItemType Directory -Force $LogDir | Out-Null
     Add-Content -Encoding UTF8 (Join-Path $LogDir 'vms.log') "$(Get-Date -Format s) [$Command] $m"
 }
 
 # docker compose with an exit-code check (PowerShell does not stop on native command failures).
+# 'Continue' here: docker prints progress on stderr, and Windows PowerShell 5.1 turns that into terminating errors
+# when stderr is redirected (the scheduled tasks log to task.log). The exit code is what decides.
 function Dc {
+    $ErrorActionPreference = 'Continue'
     & docker compose @args
     if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') failed (exit $LASTEXITCODE)" }
 }
 
 # Binary-safe redirection goes through cmd.exe: PowerShell 5 re-encodes native output piped to a file.
 function Cmd([string]$line) {
+    $ErrorActionPreference = 'Continue'  # see Dc
     cmd.exe /c $line
     if ($LASTEXITCODE -ne 0) { throw "failed (exit $LASTEXITCODE): $line" }
 }
@@ -222,6 +240,9 @@ function Register-Tasks {
     $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
     New-Item -ItemType Directory -Force $root | Out-Null
     Lock-Path $root @($user)
+    # Logs hold IP addresses and request paths (save-logs): administrators and the task account only.
+    New-Item -ItemType Directory -Force $LogDir | Out-Null
+    Lock-Path $LogDir @($user)
     Say "Scheduled tasks registered for ${user}: '$TaskStart', '$TaskBackup' (daily 02:00, once per month)"
 }
 
@@ -243,10 +264,21 @@ function Install {
         New-EnvFile
     }
 
-    Say 'Building images (first time takes several minutes)'
-    Dc build
-    Say 'Starting the stack'
-    Dc up -d --wait
+    # The images are tagged with this release: a re-install for a new release must use the new tag.
+    $version = (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($version) { Set-EnvValue 'VMS_VERSION' $version.Trim() }
+    $images = Get-ChildItem (Join-Path $PSScriptRoot 'images') -Filter '*.tar*' -ErrorAction SilentlyContinue
+    if ($images) {
+        # Offline bundle (deploy/offline/build-bundle.sh): the server has no internet, nothing is built or pulled.
+        foreach ($f in $images) { Say "Loading $($f.Name)"; & docker load -i $f.FullName; if ($LASTEXITCODE) { Fail "docker load $($f.Name) failed" } }
+        Say 'Starting the stack'
+        Dc up -d --wait --no-build --pull never
+    } else {
+        Say 'Building images (first time takes several minutes; needs internet)'
+        Dc build
+        Say 'Starting the stack'
+        Dc up -d --wait
+    }
     Dc exec -T api vms-admin seed
 
     $admin = Read-Host 'Admin username [admin]'
@@ -270,7 +302,7 @@ function Install {
     Write-Host ''
     Write-Host 'Installed.' -ForegroundColor Green
     Write-Host "  Admin:        https://$site/admin"
-    Write-Host "  Kiosk:        https://$site/  (set up each kiosk PC with deploy/kiosk-linux/install.sh)"
+    Write-Host "  Kiosk:        https://$site/  (each kiosk PC: deploy/kiosk-linux/install.sh or deploy/kiosk-windows/install.cmd)"
     Write-Host "  CA root:      https://$site/vms-root.crt"
     if ($ca) { Write-Host "  CA SHA-256:   $($ca.Sha256)  (the kiosk installer prints the same value)" }
     Write-Host "  Backups:      $(EnvValue 'BACKUP_DIR' 'C:\VMS-Backups') (monthly, keeps $(EnvValue 'BACKUP_KEEP' '12'))"
@@ -342,6 +374,196 @@ function Backup([string]$kind = 'manual') {
     }
 }
 
+# Reports hold usernames, IP addresses and visitor counts: the folder gets the same access limits as backups.
+function Report([string]$kind, [string]$month) {
+    if (-not $month) { $month = (Get-Date).AddMonths(-1).ToString('yyyy-MM') }
+    if ($month -notmatch '^\d{4}-(0[1-9]|1[0-2])$') { Fail "Month must look like 2026-11, not '$month'" }
+    Wait-Docker
+    $dir = Join-Path $PSScriptRoot 'reports'
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null; Lock-Path $dir }
+    $name = $(if ($kind -eq 'maintenance') { "laporan-pemeliharaan-$month.xlsx" } else { "laporan-keamanan-$month.xlsx" })
+    Dc exec -T api vms-admin "$kind-report" --month $month --out "/tmp/$name"
+    try { Dc cp "api:/tmp/$name" (Join-Path $dir $name) } finally { & docker compose exec -T api rm -f "/tmp/$name" }
+    Say "Report written: $(Join-Path $dir $name)"
+}
+
+# API log lines are JSON (backend/app/core/logs.py). Shown as one line in local time; errors red, 4xx yellow.
+function Show-LogLine([string]$line) {
+    $i = $line.IndexOf('{')
+    $j = $null
+    if ($i -ge 0) { try { $j = $line.Substring($i) | ConvertFrom-Json } catch { $j = $null } }
+    if (-not $j -or -not $j.time) { Write-Host $line; return }
+    $t = ([datetime]$j.time).ToString('yyyy-MM-dd HH:mm:ss')
+    if ($j.message -eq 'request') {
+        $text = "$t  $($j.status)  $($j.method) $($j.path)  $($j.ms) ms  $($j.ip)  $($j.request_id)"
+        $color = $(if ($j.status -ge 500) { 'Red' } elseif ($j.status -ge 400) { 'Yellow' } else { 'Gray' })
+    } else {
+        $text = "$t  $($j.level)  $($j.logger): $($j.message)"
+        if ($j.request_id) { $text += "  [$($j.request_id)]" }
+        if ($j.traceback) { $text += "`n$($j.traceback)" }
+        $color = $(if ($j.level -in 'ERROR', 'CRITICAL') { 'Red' } elseif ($j.level -eq 'WARNING') { 'Yellow' } else { 'White' })
+    }
+    Write-Host $text -ForegroundColor $color
+}
+
+function Watch-ApiLog([switch]$ErrorsOnly) {
+    Wait-Docker 60
+    Write-Host "Following the API log$(if ($ErrorsOnly) { ' (errors only)' }). Close the window or press Ctrl+C to stop." -ForegroundColor Cyan
+    & docker compose logs -f --no-log-prefix --tail 200 api | ForEach-Object {
+        if (-not $ErrorsOnly -or $_ -match '"level": "(ERROR|CRITICAL)"' -or $_ -match '"status": 5\d\d') { Show-LogLine $_ }
+    }
+}
+
+# Logs hold IP addresses and request paths: kept under logs\, which only administrators read.
+function Save-Logs([string]$hours) {
+    if (-not $hours) { $hours = '24' }
+    if ($hours -notmatch '^\d{1,4}$') { Fail "Hours must be a number, not '$hours'" }
+    Wait-Docker 60
+    $dir = Join-Path $LogDir 'export'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir ("vms-logs_{0}_last-{1}h.txt" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $hours)
+    Cmd "docker compose logs --since ${hours}h --timestamps --no-color > `"$file`""
+    Say ("Saved {0:N1} MB of logs to {1}" -f ((Get-Item $file).Length / 1MB), $file)
+}
+
+function Show-Health {
+    Show-Status
+    Write-Host ''
+    Write-Host 'Disks:'
+    Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Used -gt 0 } | ForEach-Object {
+        $total = $_.Used + $_.Free
+        $pct = 100 * $_.Free / $total
+        $color = $(if ($pct -lt 10) { 'Red' } elseif ($pct -lt 20) { 'Yellow' } else { 'Gray' })
+        Write-Host ("  {0}:  {1:N1} GB free of {2:N1} GB ({3:N0}%)" -f $_.Name, ($_.Free / 1GB), ($total / 1GB), $pct) -ForegroundColor $color
+    }
+    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    $last = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending | Select-Object -First 1
+    Write-Host ''
+    if ($last) {
+        $days = [int]((Get-Date) - $last.CreationTime).TotalDays
+        $color = $(if ($days -gt 35) { 'Red' } else { 'Gray' })  # monthly schedule: over 35 days means one was missed
+        Write-Host "Newest backup: $($last.Name) ($days days old)" -ForegroundColor $color
+    } else {
+        Write-Host "No backup in $root yet" -ForegroundColor Red
+    }
+    # SQL through stdin: PowerShell 5 mangles quotes in native command arguments.
+    $sql = @'
+select 'Database size: ' || pg_size_pretty(pg_database_size(current_database()));
+select 'Last health check: ' || coalesce(to_char(max(checked_at) at time zone 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI'), 'none yet') from health_check;
+select 'Server errors in the last 24 h: ' || count(*) from server_error where occurred_at > now() - interval '24 hours';
+select 'Failed logins in the last 24 h: ' || count(*) from audit_event where action = 'LOGIN_FAILED' and occurred_at > now() - interval '24 hours';
+select 'Visits registered today: ' || count(*) from visit_request where created_at >= (date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta');
+select 'Kiosks:';
+select '  ' || name || ': ' || case when not active then 'inactive' else coalesce('last connected ' || to_char(last_seen_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI'), 'never connected') end from kiosk_device order by name;
+'@
+    Write-Host ''
+    $out = $sql | & docker compose exec -T db psql -U vms -d vms -At
+    if ($LASTEXITCODE -eq 0) { $out | ForEach-Object { Write-Host $_ } } else { Write-Host 'Database: not answering' -ForegroundColor Red }
+}
+
+# Live logs open in their own window: Ctrl+C there would otherwise close the menu too.
+function Open-Window([string]$cmd) {
+    Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$PSCommandPath`"", $cmd)
+}
+
+function Show-Menu {
+    $script:InMenu = $true
+    $items = [ordered]@{
+        '1' = 'Health check (status, disk, database, backups, kiosks)'
+        '2' = 'Live log (opens a window)'
+        '3' = 'Live log, errors only (opens a window)'
+        '4' = 'Save logs to a file (for a ticket)'
+        '5' = 'Backup now (full: database, ID images, photos, certificates)'
+        '6' = 'Maintenance report (PM/CM) for a month'
+        '7' = 'Security report for a month'
+        '8' = 'Open the reports folder'
+        '9' = 'Open the backup folder'
+        '10' = 'Restart DJP VMS'
+        '11' = 'Kartu Visitor: test the building database connection'
+        '12' = 'Kartu Visitor: change the connection settings'
+        '0' = 'Exit'
+    }
+    while ($true) {
+        Clear-Host
+        Write-Host 'DJP VMS tools' -ForegroundColor Cyan
+        $items.GetEnumerator() | ForEach-Object { Write-Host ("  {0,2}  {1}" -f $_.Key, $_.Value) }
+        $choice = (Read-Host 'Choose').Trim()
+        if ($choice -eq '0') { return }
+        try {
+            switch ($choice) {
+                '1' { Show-Health }
+                '2' { Open-Window 'live' }
+                '3' { Open-Window 'errors' }
+                '4' { Save-Logs (Read-Host 'How many hours back? [24]') }
+                '5' { Backup }
+                '6' { Report 'maintenance' (Read-Host 'Month, e.g. 2026-11 [last month]') }
+                '7' { Report 'security' (Read-Host 'Month, e.g. 2026-11 [last month]') }
+                '8' { $d = Join-Path $PSScriptRoot 'reports'; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-Item $d }
+                '9' { Invoke-Item (EnvValue 'BACKUP_DIR' 'C:\VMS-Backups') }
+                '10' { Stop-Stack; Start-Stack }
+                '11' { Test-Building }
+                '12' { Set-Building }
+                default { Write-Host "No option '$choice'" -ForegroundColor Yellow }
+            }
+        } catch {
+            Write-Host "ERROR: $_" -ForegroundColor Red
+        }
+        Read-Host 'Press Enter to return to the menu' | Out-Null
+    }
+}
+
+function Set-EnvValue([string]$key, [string]$value) {
+    $lines = @(Get-Content .env)
+    $found = $false
+    $lines = $lines | ForEach-Object { if ($_ -match "^\s*$key\s*=") { $found = $true; "$key=$value" } else { $_ } }
+    if (-not $found) { $lines += "$key=$value" }
+    Set-Content -Path .env -Value $lines -Encoding ASCII
+}
+
+function Test-Building {
+    Wait-Docker 60
+    & docker compose exec -T api vms-admin check-building
+    if ($LASTEXITCODE -eq 0) { Say 'Kartu Visitor connection OK' } else { Warn 'Kartu Visitor connection has a problem (see FAIL above)' }
+}
+
+# The vendor gives host, database, a SELECT-only account and the image URL; check-building then lists the area and
+# instansi codes seen today, so the filters can be set from real values (docs/building-db.md).
+function Set-Building {
+    if (-not (Test-Path .env)) { Fail 'No .env yet: run install first.' }
+    Write-Host 'Kartu Visitor: connection to the building-floor VMS database (read only). Enter keeps the current value.'
+    Write-Host 'Leave the host empty to turn Kartu Visitor off.'
+    $url = EnvValue 'VMS_BUILDING_DB_URL'
+    $m = [regex]::Match($url, '^mysql\+pymysql://([^:@]*):?([^@]*)@([^:/]+):?(\d*)/([^?]+)')
+    $cur = @{ user = $m.Groups[1].Value; host = $m.Groups[3].Value; port = $(if ($m.Groups[4].Value) { $m.Groups[4].Value } else { '3306' }); db = $(if ($m.Groups[5].Value) { $m.Groups[5].Value } else { 'vms_kpdjpnew' }) }
+    $dbHost = Read-Host "Database host or IP [$($cur.host)]"; if (-not $dbHost) { $dbHost = $cur.host }
+    if (-not $dbHost) {
+        Set-EnvValue 'VMS_BUILDING_DB_URL' ''
+        Say 'Kartu Visitor turned off'
+    } else {
+        $port = Read-Host "Port [$($cur.port)]"; if (-not $port) { $port = $cur.port }
+        $db = Read-Host "Database name [$($cur.db)]"; if (-not $db) { $db = $cur.db }
+        $user = Read-Host "SELECT-only user [$($cur.user)]"; if (-not $user) { $user = $cur.user }
+        $pw = Read-Host 'Password (Enter keeps the current one)' -AsSecureString
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($pw))
+        if (-not $plain) { $plain = [uri]::UnescapeDataString($m.Groups[2].Value) }
+        $enc = [uri]::EscapeDataString($plain)  # @ : / in a password would break the URL
+        Set-EnvValue 'VMS_BUILDING_DB_URL' "mysql+pymysql://${user}:${enc}@${dbHost}:${port}/${db}?charset=latin1"
+        foreach ($k in @(
+                @('VMS_BUILDING_AREA_ID', 'Area id of the DJP section (visitor_areaID; empty = no filter)'),
+                @('VMS_BUILDING_INSTANSI_ID', 'Instansi id of DJP (visitor_instancID; empty = no filter)'),
+                @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. T-'),
+                @('VMS_BUILDING_MEDIA_URL', 'Image base URL, e.g. http://10.0.0.20 (empty = kiosk photographs the card)'))) {
+            $v = Read-Host "$($k[1]) [$(EnvValue $k[0])]  (type - to clear)"
+            if ($v -eq '-') { Set-EnvValue $k[0] '' } elseif ($v) { Set-EnvValue $k[0] $v.Trim() }
+        }
+    }
+    Log 'building settings changed'  # .env keeps its access limits: Set-Content rewrites the file in place
+    Say 'Restarting the API with the new settings'
+    Wait-Docker
+    Dc up -d --wait api
+    if ($dbHost) { Test-Building }
+}
+
 function Restore([string]$dir) {
     if (-not $dir) {
         $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
@@ -393,10 +615,19 @@ try {
         'stop' { Stop-Stack }
         'restart' { Stop-Stack; Start-Stack }
         'status' { Show-Status }
+        'health' { Show-Health }
+        'live' { Watch-ApiLog }
+        'errors' { Watch-ApiLog -ErrorsOnly }
+        'save-logs' { Save-Logs $Arg }
+        'menu' { Show-Menu }
+        'building-setup' { Set-Building }
+        'check-building' { Test-Building }
         'logs' { if ($Arg) { & docker compose logs -f --tail 200 $Arg } else { & docker compose logs -f --tail 200 } }
         'backup' { Backup }
         'restore' { Restore $Arg }
         'uninstall' { Uninstall }
+        'report' { Report 'maintenance' $Arg }
+        'security-report' { Report 'security' $Arg }
         'add-kiosk' { if (-not $Arg) { $Arg = Read-Host 'Kiosk name' }; Wait-Docker; New-KioskToken $Arg }
         default { Get-Help $PSCommandPath -Detailed }
     }

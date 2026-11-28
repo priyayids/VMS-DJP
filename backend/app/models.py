@@ -6,7 +6,8 @@ from app.documents.models import PendingDocument
 from app.integration.models import ApiKey, ApiUpload
 from app.kiosk.models import KioskDevice
 from app.legacy.models import LegacyAttendanceArchive
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
+from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose
+from app.ops.models import HealthCheck, ServerError
 from app.rbac.models import Role, RolePermission
 from app.users.models import AppUser
 from app.visitors.models import Company, IdType, Visitor, VisitorDocument
@@ -23,7 +24,7 @@ __all__ = [
     "RateLimit",
     "DeviceBrand",
     "DeviceType",
-    "EscortStaff",
+    "SeksiStaff",
     "Floor",
     "VisitPurpose",
     "Role",
@@ -35,4 +36,6 @@ __all__ = [
     "Attendance",
     "VisitDevice",
     "VisitRequest",
+    "HealthCheck",
+    "ServerError",
 ]
