@@ -1,0 +1,21 @@
+# Mock of the building-floor VMS database (MariaDB), for testing the read-only integration only.
+# Never point this at the real building server. Remove with: docker compose -f deploy/dev/building-db/compose.yml down -v
+name: building-db
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      TZ: Asia/Jakarta  # mock "today" rows use CURDATE(); keep it on WIB like the VMS
+    ports:
+      - "127.0.0.1:53306:3306"
+    volumes:
+      - building-db:/var/lib/mysql
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  building-db:
