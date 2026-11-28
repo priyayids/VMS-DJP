@@ -10,12 +10,14 @@ export class ScanError extends Error {
   }
 }
 
-export async function agentStatus(): Promise<AgentState> {
+// mode "button": Windows kiosk whose agent falls back to the scanner's own button (agent/vms_agent/driver_windows.py).
+export async function agentStatus(): Promise<{ state: AgentState; button: boolean }> {
   try {
     const res = await fetch(`${AGENT}/status`, { signal: AbortSignal.timeout(1500) });
-    return ((await res.json()).state as AgentState) ?? "unreachable";
+    const body = await res.json();
+    return { state: (body.state as AgentState) ?? "unreachable", button: body.mode === "button" };
   } catch {
-    return "unreachable";
+    return { state: "unreachable", button: false };
   }
 }
 

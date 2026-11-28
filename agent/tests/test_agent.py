@@ -30,7 +30,7 @@ def client(scanner):
 
 def test_status_connected_and_disconnected(client, monkeypatch):
     body = client.get("/status").json()
-    assert body["state"] == "connected" and body["version"] == "0.2.0"
+    assert body["state"] == "connected" and body["version"] == "0.3.0"
     monkeypatch.setattr(driver, "_find_device", lambda: None)
     assert client.get("/status").json()["state"] == "disconnected"
 

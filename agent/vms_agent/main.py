@@ -1,5 +1,6 @@
 import base64
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +26,10 @@ class Settings(BaseSettings):
     port: int = 8765
     script: Path = Path(__file__).resolve().parents[1] / "driver_linux" / "scan.py"
     python: str | None = None
+    # Windows only (driver_windows.py): wia = the agent starts the scan, button = the visitor presses the scanner's
+    # button (DocAction), auto = WIA, falling back to the button after a WIA failure.
+    windows_mode: Literal["wia", "button", "auto"] = "auto"
+    scandoc: Path = Path(r"C:\Users\Public\Documents\ScanDoc")
 
 
 class ScanIn(BaseModel):
@@ -54,7 +59,9 @@ def create_app(
 
     @app.get("/status")
     def status() -> dict:
-        return {"state": driver.status(), "version": __version__}
+        # mode "button": the visitor must press the scanner's button (Windows fallback); "auto": the card is pulled in
+        mode = getattr(driver, "active_mode", lambda: "auto")()
+        return {"state": driver.status(), "version": __version__, "mode": "button" if mode == "button" else "auto"}
 
     @app.post("/scan")
     def scan(body: ScanIn) -> dict:  # sync: runs in the threadpool, so /cancel stays responsive
@@ -79,6 +86,11 @@ def run() -> None:
     import uvicorn
 
     s = Settings()
-    driver = LinuxReplayDriver(s.script, s.python or sys.executable)
+    if sys.platform == "win32":
+        from vms_agent.driver_windows import WindowsDriver
+
+        driver: ScanDriver = WindowsDriver(s.windows_mode, s.scandoc)
+    else:
+        driver = LinuxReplayDriver(s.script, s.python or sys.executable)
     origins = [o.strip() for o in s.allowed_origins.split(",") if o.strip()]
     uvicorn.run(create_app(driver, origins), host="127.0.0.1", port=s.port)  # localhost only, by design

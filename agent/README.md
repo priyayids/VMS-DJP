@@ -24,6 +24,14 @@ Scan errors:
 in that project's `docs/LINUX.md` §6 and copy the new `ops/` here. Each scan runs in a subprocess inside a temp dir.
 The temp dir, including the raw scan, is deleted after every scan, whatever the outcome.
 
+## Windows driver
+`vms_agent/driver_windows.py` drives the scanner through the official Plustek driver
+(`plustekDocumentScanner/docs/WINDOWS.md`): over **WIA** (the agent starts the scan, same flow as Linux), or by the
+scanner's **button** (DocAction writes `ScanDoc\*-01.jpg`/`-02.jpg`; the agent takes and deletes the pair). Default
+`auto`: WIA, falling back to the button after a WIA failure; `/status` then reports `"mode": "button"` and the kiosk
+asks the visitor to press it. Written without the unit at hand; `tests/test_windows_driver.py` covers the logic with
+a fake WIA. Install: `deploy/kiosk-windows/`.
+
 ## Install (Linux kiosk)
 Use `deploy/kiosk-linux/install.sh`: it installs this agent as the `vms-agent` systemd service, with the udev rule,
 the allowed origin and the kiosk browser. See `deploy/kiosk-linux/README.md`.
