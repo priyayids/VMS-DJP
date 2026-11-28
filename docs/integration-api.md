@@ -17,7 +17,7 @@ For other systems that register visitors into the DJP VMS, such as the building-
 3. `POST /uploads` once per image (ID card, face photo), as a file (`multipart/form-data`, field `file`). Each call
    returns an `upload_id`.
 4. `POST /visits` with the visitor and visit data and the two upload ids. The visit is **PENDING** until Seksi
-   PERKASA approves it in the VMS; the visitor shows the returned `ticket_code` at the reception desk.
+   PERKASA approves it in the VMS; the visitor shows the returned `ticket_code` at the front desk.
 
 ```bash
 K=<api key>; S=https://<server>/api/integration/v1
@@ -78,6 +78,7 @@ Branch on `error.type`; `message` is for people and may change.
 | 413 | `image_too_large`, `payload_too_large` | file over 3 MB, or body over 8 MB |
 | 422 | `validation_error` | fields missing or out of rule; `error.details` lists them |
 | 422 | `invalid_id_type`, `invalid_number` | unknown `id_type_id`; `id_number` breaks the type's format |
+| 422 | `invalid_characters` | a text field or the query string contains a NUL character (`\u0000`) |
 | 422 | `invalid_reference` | unknown `purpose_id` or `floor_id` |
 | 422 | `invalid_image` | the uploaded file is not a JPEG or PNG image |
 | 422 | `invalid_upload` | unknown, expired, already used or another key's `upload_id` |

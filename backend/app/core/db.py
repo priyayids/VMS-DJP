@@ -23,7 +23,10 @@ class Timestamps:
 def get_engine() -> Engine:
     from app.core.config import get_settings
 
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    # hide_parameters: database errors (and so logs and tracebacks) never carry the values of a query: NIK, names.
+    return create_engine(
+        get_settings().database_url, pool_pre_ping=True, hide_parameters=True, connect_args={"connect_timeout": 5}
+    )
 
 
 def get_db() -> Iterator[Session]:

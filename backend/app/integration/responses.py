@@ -37,6 +37,7 @@ MESSAGES = {
     "invalid_number": "id_number does not match the format of the chosen identity type (see GET /options).",
     "invalid_reference": "Unknown purpose_id or floor_id. Use an id from GET /options.",
     "invalid_image": "The file is not a valid JPEG or PNG image.",
+    "invalid_characters": "A text field or the query string contains a NUL character (\\u0000).",
     "invalid_upload": "Unknown, expired or already used upload_id. Upload the image again with POST /uploads.",
     "image_too_large": "Image too large: at most 3 MB per file (1 MB for a face photo once re-encoded).",
     "payload_too_large": "Request body too large (at most 8 MB).",
