@@ -65,6 +65,7 @@ export const updateRole = (id: number, body: { name: string; permissions: string
 
 export const audit = (p: { from?: string; to?: string; q?: string; action?: string; limit?: number; offset?: number }) =>
   request<Page<AuditOut>>("GET", `/audit${qs(p)}`);
+export const auditXlsxPath = (p: { from?: string; to?: string; q?: string; action?: string }) => `/audit/export.xlsx${qs(p)}`;
 export const report = (p: { from?: string; to?: string; status?: Status; q?: string; limit?: number; offset?: number }) =>
   request<ReportPage>("GET", `/reports/visits${qs(p)}`);
 export const reportXlsxPath = (p: { from?: string; to?: string; status?: Status; q?: string; cols?: string }) => `/reports/visits.xlsx${qs(p)}`;
