@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-15. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
+Last updated: 2026-11-28. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
 Demo: `https://demo-vms.app-cube.tech` runs 0.4.0 (see `deploy/README.md` → Demo instance).
 
 ## Where it stands
@@ -35,6 +35,29 @@ Tests on 2026-11-15:
 - Kiosk end-to-end smoke test: passed (8 checks). Admin end-to-end test (all pages, roles, Daftarkan Tamu, Access
   Keys): passed (33 checks).
 - The real `deploy/demo/reseed.sh` against a scratch database: wiped, kept the identity types, reseeded.
+
+## Since 0.4.0 (committed on `dev`, not released; 2026-11-28)
+- **Kartu Visitor gedung** (`docs/building-db.md`): the kiosk reads the building-floor VMS database, read only, by
+  the badge number the visitor types; our own data wins for known visitors. Manual entry asks the ID number first and
+  skips the card photo when one is on file; "Lainnya" is no longer offered on the kiosk. Migration `0014`. Mock
+  building database: `deploy/dev/building-db/`. The lookup shows the full name, NIK, phone and photo (owner's
+  decision, covered by the user agreement); capped at 30 a minute and 200 a day per kiosk, every lookup logged.
+- **Log Aktivitas export** to Excel; the sentence is built by the server (`app/audit/describe.py`).
+- **Monthly maintenance (PM/CM) and security reports** (`docs/operations.md`, migration `0015`), JSON request logs,
+  `vms.ps1` tools and the `tools.cmd` menu, `building-setup` / `check-building`.
+- **Schema renames**, migration `0016` (`docs/schema-naming.md`). The dev database is at `0016`.
+- **Offline install** for a site without internet (`deploy/OFFLINE.md`, `deploy/offline/build-bundle.sh`) and a
+  **Windows kiosk** (`deploy/kiosk-windows/`) whose scanner agent uses WIA with a button fallback.
+
+Tests on 2026-11-28: backend 364 passed, agent 28 passed; ruff and pyright clean; frontend build clean; both e2e
+scripts passed. A three-agent QA pass (backend, browser UI, deploy) found about 30 issues; all fixed except the two the
+owner decided to keep (badge lookup data, no Linux server tools).
+
+Not tested yet, needs the site or hardware:
+- the real building database and its image server (vendor questions in `docs/building-db.md`);
+- the Windows scripts on real Windows (PowerShell 5.1), the scheduled tasks included;
+- the Windows scanner agent on a real D600 Plus (`deploy/kiosk-windows/README.md` §5);
+- the full offline bundle with the server images (only the kiosk parts were built and installed offline).
 
 ## Branches
 | Branch | Use |
@@ -71,3 +94,7 @@ See `README.md` → "Run everything locally (dev)". The dev database (`deploy/de
 `deploy_vms-dev-db`) holds the **real imported legacy data**. Do not run UI tests against it. The end-to-end tests
 use their own databases, `vms_e2e` and `vms_e2e_admin`; stop the dev API (port 8000) and the scanner agent (8765)
 before running them.
+
+## TODO: engineering flow (noted 2026-11-27, not started)
+Run the `project-kit` skill here first, before other repos (gap report only, then decide). Highest gaps: written
+security doc (personal data: NIK, phone, photo under UU PDP), data classification, rollback plan, release checklist.
