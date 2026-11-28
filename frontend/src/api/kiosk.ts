@@ -1,5 +1,6 @@
 import { request, tokens } from "./client";
 import type { KioskOptions, OcrResult, PersonHit, Ref } from "./types";
+import type { EntryMode } from "../types";
 
 /** A kiosk PC is enrolled once by opening `/?kiosk_token=…`; the token is kept and removed from the address bar. */
 export function bootstrapKioskToken(): void {
@@ -28,12 +29,23 @@ export const lookupReturning = (id_type_id: number, id_number: string) =>
 /** Pendamping picker: visitor data by name (3+ characters) or a complete ID number; masked, at most 8. */
 export const searchPeople = (q: string) => request<PersonHit[]>("GET", `/kiosk/people?q=${encodeURIComponent(q)}`, undefined, "kiosk");
 
+export interface BuildingCard {
+  lobby_name: string; // the name the building lobby registered: what the visitor confirms
+  name: string; id_type_id: number; id_number: string; phone: string | null; company: string | null;
+  document_token: string | null; // their ID card image; null: the card is photographed here
+  face_photo: string | null; // data URL of their webcam photo (a visitor new to us)
+  returning: OcrResult["returning"]; // known to us by that ID number: our data wins
+}
+/** Kartu Visitor: today's open visit on this badge number in the building-floor VMS (404 badge_not_found). */
+export const buildingCard = (number: string) => request<BuildingCard>("POST", "/kiosk/building-card", { number }, "kiosk");
+
 export interface RegisterBody {
   id_type_id: number; id_number: string; name: string; phone: string; email: string; company: string;
   purpose_id: number; floor_id: number; start_date: string; end_date: string; details: string;
   document_number?: string | null; devices: { type: string; brand: string; purpose: string }[] | null;
-  escort_visitor_id: number | null; seksi_staff_id: number | null; entry_mode: "SCAN" | "CAMERA" | "MANUAL";
-  document_token: string; face_photo: string | null;
+  escort_visitor_id: number | null; seksi_staff_id: number | null; entry_mode: EntryMode;
+  document_token: string | null; // null only when the visitor's ID card is already on file
+  face_photo: string | null;
 }
 export const registerVisit = (body: RegisterBody) =>
   request<{ ticket_code: string }>("POST", "/kiosk/visits", body, "kiosk");

@@ -14,12 +14,12 @@ from app.core.normalize import mask_id, normalize_ticket
 from app.core.paging import Page, Paging, paging
 from app.documents import storage
 from app.integration.models import ApiKey
-from app.masters.models import EscortStaff, Floor, VisitPurpose
+from app.masters.models import Floor, SeksiStaff, VisitPurpose
 from app.ocr.router import Returning, ReturningIn, returning_by_number
 from app.rbac.deps import require
 from app.users.models import AppUser
 from app.visitors.id_types import clean_number, id_type_name
-from app.visitors.models import Company, Visitor
+from app.visitors.models import Company, Visitor, VisitorDocument
 from app.visits import desk, device_form
 from app.visits.models import Attendance, VisitDevice, VisitRequest
 from app.visits.service import FACE_PHOTO_BYTES, ID_CARD_BYTES, InviteIn, upload_visit
@@ -80,6 +80,7 @@ class VisitDetail(VisitRow):
     api_key: Ref | None  # the other system that sent it (entry_mode API)
     seksi_pkl: Ref | None  # Seksi PERKASA: the Master Data entry, or the user account on old visits
     entry_mode: str | None
+    card_captured: bool  # an ID card image was taken for this visit (False: the one on file was reused)
     devices: list[DeviceOut]
     attendance: list[AttendanceOut]
     open_attendance_id: int | None
@@ -142,20 +143,22 @@ def visit_detail(db: Session, v: VisitRequest) -> VisitDetail:
         details=v.details,
         document_number=v.document_number,
         reject_reason=v.reject_reason,
-        decided_by=_ref(db, AppUser, v.decided_by),
-        escort=_ref(db, EscortStaff, v.escort_staff_id),
+        decided_by=_ref(db, AppUser, v.decided_by_user_id),
+        escort=_ref(db, SeksiStaff, v.legacy_escort_staff_id),
         escort_person=_ref(db, Visitor, v.escort_visitor_id),
-        seksi_pkl=_ref(db, EscortStaff, v.seksi_staff_id) or _ref(db, AppUser, v.seksi_pkl_user_id),
-        registered_by=_ref(db, AppUser, v.registered_by),
+        seksi_pkl=_ref(db, SeksiStaff, v.seksi_staff_id) or _ref(db, AppUser, v.legacy_seksi_user_id),
+        registered_by=_ref(db, AppUser, v.registered_by_user_id),
         api_key=_ref(db, ApiKey, v.api_key_id),
         entry_mode=v.entry_mode,
-        devices=[DeviceOut.model_validate(d, from_attributes=True) for d in devices],
+        card_captured=db.query(VisitorDocument.id).filter_by(visit_request_id=v.id, document_type="ID_CARD").first()
+        is not None,
+        devices=[DeviceOut(type=d.device_type, brand=d.device_brand, purpose=d.purpose) for d in devices],
         attendance=[
             AttendanceOut(
                 id=a.id,
                 checked_in_at=a.checked_in_at,
                 checked_out_at=a.checked_out_at,
-                escort=_ref(db, EscortStaff, a.escort_staff_id),
+                escort=_ref(db, SeksiStaff, a.seksi_staff_id),
             )
             for a in entries
         ],
@@ -326,7 +329,7 @@ def list_attendance(state: Literal["inside", "left_today"], db: Session = Depend
             company=c.name if c else None,
             checked_in_at=a.checked_in_at,
             checked_out_at=a.checked_out_at,
-            escort=_ref(db, EscortStaff, a.escort_staff_id),
+            escort=_ref(db, SeksiStaff, a.seksi_staff_id),
         )
         for a, v, p, c in db.execute(stmt)
     ]

@@ -380,9 +380,6 @@ input, textarea { user-select: text; }
 .idtypes .opt.wide { min-height: 170px; padding: 28px 44px; }
 .idtypes .opt:not(.on)::after { content: "›"; position: absolute; right: 36px; top: 50%; transform: translateY(-50%); font-size: 56px; color: var(--gray-300); }
 .idtypes .opt .ico, .idtypes .opt.on .ico { width: 150px; height: 95px; background: none; border-radius: 0; }
-.idtypes .opt-text .pill { align-self: flex-start; margin-top: 8px; font-size: 18px; font-weight: 600; border-radius: 30px; padding: 4px 14px; }
-.pill.scan { background: var(--blue-50); color: var(--blue-600); }
-.pill.cam { background: var(--yellow-50); color: #9a6a00; }
 .card-art { position: relative; display: block; width: 150px; height: 95px; border-radius: 14px; box-shadow: 0 6px 16px rgba(2, 39, 93, 0.18); overflow: hidden; }
 .card-art::before { position: absolute; left: 10px; top: 7px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: var(--navy-800); }
 /* photo block + three text lines, drawn with gradients */
@@ -400,5 +397,11 @@ input, textarea { user-select: text; }
 .card-art.nip::before { content: "ASN"; color: #fff; }
 .card-art.paspor { width: 70px; margin: 0 40px; border-radius: 8px 14px 14px 8px; background: linear-gradient(135deg, #7a1f2b, #4e0f19); }
 .card-art.paspor::after { inset: 32% 26%; aspect-ratio: 1; border: 3px solid #e6c46a; border-radius: 50%; background: none; height: auto; }
-.card-art.lainnya { box-shadow: none; border: 3px dashed var(--gray-300); background: repeating-linear-gradient(135deg, #f3f4f7 0 14px, #e7e9ee 14px 28px); }
-.card-art.lainnya::after { display: none; }
+/* the building's visitor badge: portrait, on a lanyard slot, with its printed number */
+.card-art.badge { width: 72px; margin: 0 39px; border-radius: 10px; background: linear-gradient(var(--navy-700) 0 26%, #fff 26%); border: 2px solid var(--gray-300); }
+.card-art.badge::before { content: "T-11"; left: 0; right: 0; top: auto; bottom: 10px; text-align: center; font-size: 15px; }
+.card-art.badge::after { inset: 8px 26px auto; height: 6px; border-radius: 3px; background: #fff; }
+.confirm-name { margin: 0; font-size: 44px; font-weight: 700; color: var(--navy-800); text-align: center; }
+.badge-entry { display: flex; align-items: center; gap: 16px; }
+.badge-entry .prefix { font-size: 44px; font-weight: 700; color: var(--navy-700); }
+.badge-entry .input { font-size: 44px; letter-spacing: 4px; }

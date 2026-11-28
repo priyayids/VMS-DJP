@@ -10,7 +10,7 @@ from app.auth.deps import ApiClient, Kiosk, Staff
 from app.core import clock
 from app.documents import storage
 from app.documents.models import PENDING_TTL, PendingDocument
-from app.masters.models import EscortStaff, Floor, MasterItem, VisitPurpose
+from app.masters.models import Floor, MasterItem, SeksiStaff, VisitPurpose
 from app.visitors import validation
 from app.visitors.id_types import clean_number
 from app.visitors.models import Visitor, VisitorDocument
@@ -87,8 +87,10 @@ class VisitIn(BaseModel):
 
 
 class RegisterIn(VisitIn):
-    entry_mode: str = Field(pattern="^(SCAN|CAMERA|MANUAL)$")
-    document_token: str = Field(min_length=10, max_length=100)  # the ID image from /kiosk/ocr: every visit has one
+    entry_mode: str = Field(pattern="^(SCAN|CAMERA|MANUAL|BUILDING)$")
+    # The ID image from /kiosk/ocr or /kiosk/building-card. None only for a visitor whose card is already on file:
+    # the visit then shows their latest one.
+    document_token: str | None = Field(default=None, min_length=10, max_length=100)
     face_photo: str | None = Field(default=None, max_length=1_500_000)  # base64 JPEG from the kiosk camera
 
 
@@ -118,21 +120,26 @@ def claim_pending(db: Session, kiosk: Kiosk, token: str, type_id: int) -> Pendin
 def _store(db: Session, doc: VisitorDocument, data: bytes) -> None:
     db.add(doc)
     db.flush()
-    doc.storage_key = f"visitors/{doc.visitor_id}/{doc.kind.lower()}/{doc.id}.jpg"
+    doc.storage_key = f"visitors/{doc.visitor_id}/{doc.document_type.lower()}/{doc.id}.jpg"
     storage.write(doc.storage_key, data)  # if the transaction later fails, an orphan file remains: harmless
 
 
-def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> tuple[VisitRequest, str]:
+def register_visit(db: Session, kiosk: Kiosk, body: RegisterIn) -> tuple[VisitRequest, str | None]:
     """Returns the visit and the pending file to delete once the transaction has committed."""
-    pending = claim_pending(db, kiosk, body.document_token, body.id_type_id)
+    pending = claim_pending(db, kiosk, body.document_token, body.id_type_id) if body.document_token else None
     face = storage.decode_jpeg(body.face_photo, FACE_PHOTO_BYTES) if body.face_photo else None
     visit, visitor = _save_visit(db, body, body.entry_mode, kiosk=kiosk)
+    if pending is None:
+        if not db.query(VisitorDocument.id).filter_by(visitor_id=visitor.id, document_type="ID_CARD").first():
+            raise HTTPException(422, "invalid_document")  # a new visitor, or one without a card on file
+        _store_face(db, visit, visitor, face, source="CAMERA")
+        return visit, None
     _store(
         db,
         VisitorDocument(
             visitor_id=visitor.id,
             visit_request_id=visit.id,
-            kind="ID_CARD",
+            document_type="ID_CARD",
             source=pending.source,
             storage_key=pending.storage_key,
             sha256=pending.sha256,
@@ -180,7 +187,7 @@ def upload_visit(
         VisitorDocument(
             visitor_id=visitor.id,
             visit_request_id=visit.id,
-            kind="ID_CARD",
+            document_type="ID_CARD",
             source="UPLOAD",
             storage_key=f"pending/card-{visit.id}",
             sha256=storage.sha256(jpeg),
@@ -203,7 +210,7 @@ def _store_face(db: Session, visit: VisitRequest, visitor: Visitor, face: Image 
         VisitorDocument(
             visitor_id=visitor.id,
             visit_request_id=visit.id,
-            kind="FACE_PHOTO",
+            document_type="FACE_PHOTO",
             source=source,
             storage_key=f"pending/face-{visit.id}",
             sha256=storage.sha256(jpeg),
@@ -228,7 +235,7 @@ def _save_visit(
     _active(db, VisitPurpose, body.purpose_id)
     _active(db, Floor, body.floor_id)
     if body.seksi_staff_id is not None:
-        _active(db, EscortStaff, body.seksi_staff_id)  # Master Data "Seksi PERKASA"
+        _active(db, SeksiStaff, body.seksi_staff_id)  # Master Data "Seksi PERKASA"
     if body.escort_visitor_id is not None:
         person = db.get(Visitor, body.escort_visitor_id)
         if person is None or person.deleted_at is not None:
@@ -269,12 +276,15 @@ def _save_visit(
         seksi_staff_id=body.seksi_staff_id,
         kiosk_id=kiosk.id if kiosk else None,
         api_key_id=api.id if api else None,
-        registered_by=staff.id if staff else None,
+        registered_by_user_id=staff.id if staff else None,
         entry_mode=entry_mode,
     )
     db.add(visit)
     db.flush()
-    db.add_all(VisitDevice(visit_request_id=visit.id, **d.model_dump()) for d in body.devices or [])
+    db.add_all(
+        VisitDevice(visit_request_id=visit.id, device_type=d.type, device_brand=d.brand, purpose=d.purpose)
+        for d in body.devices or []
+    )
     record(
         db,
         action="REGISTER",

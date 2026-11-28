@@ -62,7 +62,7 @@ export function Review() {
         start_date: d.startDate, end_date: d.multiDay ? d.endDate : d.startDate, details: d.details,
         document_number: d.docNumber || null, devices,
         escort_visitor_id: devices ? d.escort?.id ?? null : null, seksi_staff_id: devices ? Number(d.seksiPkl) : null,
-        entry_mode: d.entryMode, document_token: d.documentToken!, // a kept photo from the record isn't uploaded again: the visit falls back to the visitor's latest one
+        entry_mode: d.entryMode, document_token: d.documentToken, // null: the card on file; a kept face photo isn't uploaded again either
         face_photo: d.photo && d.photo !== d.returning?.face_photo ? d.photo.split(",", 2)[1] : null,
       });
       if (!mounted.current) return; // the kiosk was reset meanwhile: never show this ticket to the next visitor

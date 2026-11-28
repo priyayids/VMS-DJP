@@ -7,7 +7,14 @@ from app.core.db import Base, Timestamps
 from app.visitors.models import _in
 
 STATUSES = ("PENDING", "APPROVED", "REJECTED", "CANCELLED")
-ENTRY_MODES = ("SCAN", "CAMERA", "MANUAL", "STAFF", "API")  # STAFF: an employee in the admin; API: integration
+ENTRY_MODES = (
+    "SCAN",
+    "CAMERA",
+    "MANUAL",
+    "STAFF",
+    "API",
+    "BUILDING",
+)  # STAFF: an employee in the admin; API: integration; BUILDING: Kartu Visitor
 
 
 class VisitRequest(Timestamps, Base):
@@ -31,17 +38,17 @@ class VisitRequest(Timestamps, Base):
     details: Mapped[str] = mapped_column(Text, default="")
     document_number: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
-    decided_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    decided_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reject_reason: Mapped[str | None] = mapped_column(Text)
-    escort_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))  # old visits' pendamping
-    seksi_pkl_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # old visits' Seksi PERKASA
+    legacy_escort_staff_id: Mapped[int | None] = mapped_column(ForeignKey("seksi_staff.id"))  # old visits' pendamping
+    legacy_seksi_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))  # old visits' Seksi PERKASA
     # Kiosk since 2026-11: the pendamping is a person from visitor data; Seksi PERKASA comes from Master Data.
     escort_visitor_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("visitor.id"), index=True)
-    seksi_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))
+    seksi_staff_id: Mapped[int | None] = mapped_column(ForeignKey("seksi_staff.id"))
     kiosk_id: Mapped[int | None] = mapped_column(ForeignKey("kiosk_device.id"), index=True)
     api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_key.id"), index=True)  # entry_mode API
-    registered_by: Mapped[int | None] = mapped_column(
+    registered_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("app_user.id"), index=True
     )  # the employee, for STAFF visits
     entry_mode: Mapped[str | None] = mapped_column(String(10))
@@ -52,8 +59,8 @@ class VisitDevice(Timestamps, Base):
     __tablename__ = "visit_device"
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visit_request_id: Mapped[int] = mapped_column(ForeignKey("visit_request.id", ondelete="CASCADE"), index=True)
-    type: Mapped[str] = mapped_column(String(100))
-    brand: Mapped[str] = mapped_column(String(100))
+    device_type: Mapped[str] = mapped_column(String(100))
+    device_brand: Mapped[str] = mapped_column(String(100))
     purpose: Mapped[str] = mapped_column(String(255))
 
 
@@ -68,8 +75,8 @@ class Attendance(Timestamps, Base):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visit_request_id: Mapped[int] = mapped_column(ForeignKey("visit_request.id"))
     checked_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    checked_in_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    checked_in_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     checked_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    checked_out_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
-    escort_staff_id: Mapped[int | None] = mapped_column(ForeignKey("escort_staff.id"))
+    checked_out_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    seksi_staff_id: Mapped[int | None] = mapped_column(ForeignKey("seksi_staff.id"))  # picked at check-in
     legacy_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)

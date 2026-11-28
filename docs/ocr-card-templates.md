@@ -88,7 +88,8 @@ Photographed with the kiosk camera.
 | Not read | the printed visual zone, expiry, place of birth, issuing office | |
 
 ## Lainnya (other ID)
-Nothing is read: the card is photographed for the record and the visitor types the details.
+Not offered on the kiosk since 2026-11-28. The type stays for older visitor records and for building visitor card
+numbers that are not a 16-digit NIK (`docs/building-db.md`); nothing is read by OCR.
 
 ## Tests
 `backend/tests/ocr/test_parse.py` has one OCR-shaped fixture per template (fictional people), including a SIM-2024

@@ -26,6 +26,7 @@ export const ORDER: Screen[] = ["idType", "scan", "personal", "photo", "visit", 
 export const PROGRESS: Partial<Record<Screen, [number, number]>> = {
   idType: [0, 0.45],
   scan: [0, 0.9],
+  badge: [0, 0.9],
   personal: [1, 0.45],
   photo: [1, 0.9],
   visit: [2, 0.45],

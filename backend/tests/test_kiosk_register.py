@@ -5,7 +5,7 @@ import pytest
 
 from app.audit.models import AuditEvent
 from app.core import clock
-from app.masters.models import EscortStaff, Floor, VisitPurpose
+from app.masters.models import Floor, SeksiStaff, VisitPurpose
 from app.visitors.models import Visitor
 from app.visits import service
 from app.visits.models import VisitDevice, VisitRequest
@@ -39,7 +39,7 @@ def kiosk(kiosk_device):
 
 @pytest.fixture
 def refs(db, kiosk_device):
-    p, f, s = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), EscortStaff(name="Andika")
+    p, f, s = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), SeksiStaff(name="Andika")
     db.add_all([p, f, s])
     db.flush()
     return {
@@ -167,7 +167,7 @@ def test_inactive_purpose_rejected(client, db, kiosk, refs):
 
 
 def test_seksi_must_be_a_live_master_data_entry(client, db, kiosk, refs):
-    db.get(EscortStaff, refs["seksi_staff_id"]).active = False  # deleted from Master Data meanwhile
+    db.get(SeksiStaff, refs["seksi_staff_id"]).active = False  # deleted from Master Data meanwhile
     db.flush()
     for seksi in (refs["seksi_staff_id"], 999_999):
         r = client.post("/api/v1/kiosk/visits", headers=kiosk, json=with_devices(refs, seksi_staff_id=seksi))
@@ -210,7 +210,7 @@ def test_register_claims_document(client, db, kiosk, refs, isolated_media):
     pending_key = db.query(PendingDocument).filter_by(token=b["document_token"]).one().storage_key
     ticket = client.post("/api/v1/kiosk/visits", headers=kiosk, json=b).json()["ticket_code"]
     visit = db.query(VisitRequest).filter_by(ticket_code=ticket).one()
-    doc = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, kind="ID_CARD").one()
+    doc = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, document_type="ID_CARD").one()
     assert doc.storage_key == f"visitors/{visit.visitor_id}/id_card/{doc.id}.jpg"
     assert (doc.source, doc.mime) == ("SCANNER", "image/jpeg")
     assert (isolated_media / doc.storage_key).is_file() and not (isolated_media / pending_key).exists()
@@ -263,7 +263,7 @@ def test_face_photo_stored(client, db, kiosk, refs):
         "/api/v1/kiosk/visits", headers=kiosk, json=body(refs, face_photo=base64.b64encode(buf.getvalue()).decode())
     )
     visit = db.query(VisitRequest).filter_by(ticket_code=r.json()["ticket_code"]).one()
-    face = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, kind="FACE_PHOTO").one()
+    face = db.query(VisitorDocument).filter_by(visit_request_id=visit.id, document_type="FACE_PHOTO").one()
     assert face.source == "CAMERA" and face.storage_key.startswith(f"visitors/{visit.visitor_id}/face_photo/")
 
 
@@ -295,14 +295,14 @@ def test_kiosk_pendamping_and_seksi_are_stored_on_the_visit(client, db, kiosk, r
     assert r.status_code == 201
     visit = db.query(VisitRequest).filter_by(ticket_code=r.json()["ticket_code"]).one()
     assert (visit.escort_visitor_id, visit.seksi_staff_id) == (refs["escort_visitor_id"], refs["seksi_staff_id"])
-    assert db.query(EscortStaff).count() == 1  # picking a pendamping never adds to the Seksi PERKASA list
+    assert db.query(SeksiStaff).count() == 1  # picking a pendamping never adds to the Seksi PERKASA list
     detail = client.get(f"/api/v1/visits/{visit.id}", headers=auth_header(make_user(db))).json()
     assert detail["escort_person"]["name"] == "SLAMET RIYANTO" and detail["seksi_pkl"]["name"] == "Andika"
 
 
 def test_old_visit_keeps_its_seksi_user_account(client, db):
     user = make_user(db, "SEKSI_PKL")
-    old = make_visit(db, seksi_pkl_user_id=user.id)  # recorded before Seksi PERKASA came from Master Data
+    old = make_visit(db, legacy_seksi_user_id=user.id)  # recorded before Seksi PERKASA came from Master Data
     detail = client.get(f"/api/v1/visits/{old.id}", headers=auth_header(make_user(db))).json()
     assert detail["seksi_pkl"]["name"] == user.name and detail["escort_person"] is None
 
@@ -340,3 +340,25 @@ def test_people_search_for_the_pendamping_picker(client, db, kiosk):
     assert find("sl").status_code == 422 and find("  sl ").status_code == 422
     assert find("%%%").json() == []  # no LIKE wildcards from the kiosk
     assert client.get("/api/v1/kiosk/people", params={"q": "slamet"}).status_code == 401
+
+
+@pytest.mark.parametrize("field", ["name", "details", "email", "company"])
+def test_nul_characters_are_a_422_not_a_500(client, kiosk, refs, field):
+    value = {"name": "Budi\u0000 Santoso", "details": "x\u0000y", "email": "a\u0000@b.co", "company": "PT\u0000 A"}[
+        field
+    ]
+    r = client.post("/api/v1/kiosk/visits", json=body(refs, **{field: value}), headers=kiosk)
+    assert r.status_code == 422 and r.json()["detail"] == "invalid_characters"
+
+
+def test_nul_in_a_query_string_is_a_422(client, db):
+    from tests.conftest import auth_header, make_user
+
+    r = client.get("/api/v1/audit", params={"q": "a\x00b"}, headers=auth_header(make_user(db)))
+    assert r.status_code == 422
+
+
+def test_database_errors_never_carry_query_values():
+    from app.core.db import get_engine
+
+    assert get_engine().hide_parameters  # a failed INSERT logs "[SQL parameters hidden]", not the NIK or name

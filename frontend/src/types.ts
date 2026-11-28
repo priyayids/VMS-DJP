@@ -1,7 +1,7 @@
 import type { OcrResult, PersonHit } from "./api/types";
 
 export type IdType = "KTP" | "SIM" | "NIP" | "PASPOR" | "LAINNYA";
-export type EntryMode = "SCAN" | "CAMERA" | "MANUAL";
+export type EntryMode = "SCAN" | "CAMERA" | "MANUAL" | "BUILDING"; // BUILDING: Kartu Visitor, data from the building-floor VMS
 
 export interface DeviceRow {
   type: string;
@@ -46,6 +46,7 @@ export type Screen =
   | "saver"
   | "idType"
   | "scan"
+  | "badge"
   | "personal"
   | "photo"
   | "visit"

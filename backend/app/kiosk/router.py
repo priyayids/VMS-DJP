@@ -3,9 +3,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth.deps import Kiosk, Staff, current_kiosk, kiosk_or_staff
+from app.building import source as building
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.documents import storage
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
+from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose
 from app.masters.router import MasterOut, active_items, out
 from app.visitors.id_types import KioskIdType, id_types, kiosk_id_type_out
 from app.visitors.router import PersonHit, search_people
@@ -25,7 +27,8 @@ class KioskOptions(BaseModel):
     purposes: list[MasterOut]
     device_types: list[MasterOut]
     device_brands: list[MasterOut]
-    seksi_pkl: list[Person]  # Master Data "Seksi PERKASA" (escort_staff); the id is sent back as seksi_staff_id
+    seksi_pkl: list[Person]  # Master Data "Seksi PERKASA" (seksi_staff); the id is sent back as seksi_staff_id
+    building_badge_prefix: str | None  # "Kartu Visitor" is offered (shown before the typed number); None: not set up
 
 
 @router.get("/options")
@@ -41,7 +44,10 @@ def options(_: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) ->
     }
     types = [kiosk_id_type_out(t) for t in id_types(db)]
     return KioskOptions(
-        **lists, id_types=types, seksi_pkl=[Person(id=s.id, name=s.name) for s in active_items(db, EscortStaff)]
+        **lists,
+        id_types=types,
+        seksi_pkl=[Person(id=s.id, name=s.name) for s in active_items(db, SeksiStaff)],
+        building_badge_prefix=get_settings().building_badge_prefix if building.enabled() else None,
     )
 
 
@@ -65,6 +71,7 @@ class TicketOut(BaseModel):
 def register(body: RegisterIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) -> TicketOut:
     visit, pending_key = register_visit(db, kiosk, body)
     db.commit()
-    storage.delete(pending_key)  # after the commit: the ID image now lives under the visitor
+    if pending_key:
+        storage.delete(pending_key)  # after the commit: the ID image now lives under the visitor
     # Only the ticket: the kiosk is a public screen and must not echo stored personal data.
     return TicketOut(ticket_code=visit.ticket_code)

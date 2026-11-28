@@ -1,28 +1,38 @@
 import base64
+import contextlib
+import logging
+import re
 import secrets
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
 from app.auth.deps import ApiClient, Kiosk, Staff, current_kiosk
-from app.core import ratelimit
+from app.building import source as building
+from app.core import clock, ratelimit
+from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.normalize import normalize_id_number
 from app.documents import storage
 from app.documents.models import PendingDocument
 from app.ocr.engine import read_lines
 from app.ocr.parse import Parsed, parse, pick_data_side
-from app.visitors.id_types import clean_number, code_of
+from app.visitors import validation
+from app.visitors.id_types import clean_number, code_of, id_type_id
 from app.visitors.models import Company, Visitor, VisitorDocument
 from app.visitors.router import PersonHit, find_visitor, person_hit
 from app.visits.models import VisitDevice, VisitRequest
 
 router = APIRouter(prefix="/kiosk", tags=["kiosk"])
+log = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 LOOKUPS_PER_MINUTE = 30
+BADGE_LOOKUPS_PER_DAY = 200  # per kiosk; far above a kiosk's real day, far below walking every badge each day
 
 
 class OcrIn(BaseModel):
@@ -56,6 +66,7 @@ class Returning(BaseModel):
     company: str | None
     last_visit: LastVisit | None
     face_photo: str | None = None  # data URL of the latest face photo, shown pre-filled on the photo step
+    has_id_card: bool = False  # an ID card image is on file: manual entry may skip photographing the card
 
 
 class OcrOut(BaseModel):
@@ -111,16 +122,20 @@ def returning_by_number(
     company = db.get(Company, v.company_id) if v.company_id else None
     face = (
         db.query(VisitorDocument)
-        .filter_by(visitor_id=v.id, kind="FACE_PHOTO")
+        .filter_by(visitor_id=v.id, document_type="FACE_PHOTO")
         .order_by(VisitorDocument.captured_at.desc(), VisitorDocument.id.desc())
         .first()
     )
     face_file = storage.path_for(face.storage_key) if face else None
+    # A row is not enough: some legacy images were missing from the backup, and those visitors must photograph again.
+    cards = db.query(VisitorDocument.storage_key).filter_by(visitor_id=v.id, document_type="ID_CARD")
+    has_card = any(storage.path_for(key).is_file() for (key,) in cards)
     return Returning(
         name=v.name,
         phone=v.phone,
         email=v.email,
         company=company.name if company else None,
+        has_id_card=has_card,
         face_photo=f"data:{face.mime};base64,{base64.b64encode(face_file.read_bytes()).decode()}"
         if face and face_file and face_file.is_file()  # legacy images can be missing from the backup
         else None,
@@ -129,7 +144,7 @@ def returning_by_number(
             floor_id=last.floor_id,
             details=last.details,
             devices=[
-                {"type": d.type, "brand": d.brand, "purpose": d.purpose}
+                {"type": d.device_type, "brand": d.device_brand, "purpose": d.purpose}
                 for d in db.query(VisitDevice).filter_by(visit_request_id=last.id).order_by(VisitDevice.id)
             ],
             escort=_escort_person(db, last.escort_visitor_id),
@@ -169,29 +184,142 @@ def kiosk_ocr(body: OcrIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = 
             parsed.warnings.append("no_data_side")
         else:
             side, parsed = found, parse(code, faces[found])
-    jpeg, width, height = images[side]  # only the data side is kept; the other face is discarded here
-    token = secrets.token_urlsafe(32)
-    key = f"pending/{token}.jpg"
-    storage.write(key, jpeg)
     ocr_result: dict[str, Any] = {
         "fields": parsed.fields,
         "confidence": parsed.confidence,
         "warnings": parsed.warnings,
         "template": parsed.template or None,
     }
+    # only the data side is kept; the other face is discarded here
+    token = _pending(db, kiosk, body.id_type_id, body.source, images[side], ocr_result)
+    returning = returning_for(db, kiosk, code, parsed)
+    db.commit()
+    return OcrOut(**ocr_result, document_token=token, returning=returning)
+
+
+def _pending(
+    db: Session, kiosk: Kiosk, type_id: int, source: str, image: tuple[bytes, int, int], ocr: dict[str, Any] | None
+) -> str:
+    """Keeps a checked ID image until the visit claims it; returns its single-use token."""
+    jpeg, width, height = image
+    token = secrets.token_urlsafe(32)
+    key = f"pending/{token}.jpg"
+    storage.write(key, jpeg)
     db.add(
         PendingDocument(
             token=token,
             kiosk_id=kiosk.id,
-            id_type_id=body.id_type_id,
-            source=body.source,
+            id_type_id=type_id,
+            source=source,
             sha256=storage.sha256(jpeg),
             storage_key=key,
             width=width,
             height=height,
-            ocr=ocr_result,
+            ocr=ocr,
         )
     )
-    returning = returning_for(db, kiosk, code, parsed)
+    return token
+
+
+class BuildingCardIn(BaseModel):
+    number: str = Field(pattern=r"^[0-9]{1,6}$")  # the digits after the badge prefix ("T-"), as printed on the card
+
+
+class BuildingCardOut(BaseModel):
+    name: str  # shown for "is this you?"; the owner's decision 2026-11-28: the full name
+    id_type_id: int
+    id_number: str
+    phone: str | None
+    company: str | None
+    lobby_name: str  # the name the building lobby registered: what the visitor confirms
+    document_token: str | None  # their ID card image, ready for the visit; None: the kiosk photographs the card
+    face_photo: str | None  # data URL of their webcam photo, for a visitor new to us
+    returning: Returning | None  # known to us by this ID number: our data wins over theirs
+
+
+def _guess_id_type(db: Session, number: str) -> str | None:
+    """Their table has no identity type. A visitor we already hold under this number keeps their type (no duplicate
+    for a passport holder registered here before); otherwise the number's shape decides: NIK, NIP, SIM, passport,
+    then "Lainnya". None: not a number we can store."""
+    if not re.fullmatch(r"[0-9]{16}", number):
+        known = db.scalar(select(Visitor.id_type_id).where(Visitor.id_number == number, Visitor.deleted_at.is_(None)))
+        if known is not None:
+            return code_of(db, known)
+    shapes = (
+        ("KTP", r"[0-9]{16}"),
+        ("NIP", r"[0-9]{18}"),
+        ("SIM", r"[0-9]{14,15}"),  # a 16-digit SIM (since 2024) is the NIK: KTP above finds the same visitor
+        ("PASPOR", r"[A-Z][A-Z0-9]{5,8}"),  # passports start with a letter; plain digits are not guessed as one
+        ("LAINNYA", r"[A-Z0-9-]{3,30}"),
+    )
+    return next((code for code, shape in shapes if re.fullmatch(shape, number)), None)
+
+
+@router.post("/building-card")
+def kiosk_building_card(
+    body: BuildingCardIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)
+) -> BuildingCardOut:
+    """Kartu Visitor: the visitor typed the number of the badge the building lobby gave them today. Looks up their
+    open visit in the building-floor VMS (read only), then our own data by the ID number found there."""
+    if not building.enabled():
+        raise HTTPException(404, "building_disabled")
+    # Badge numbers are small and sequential: cap the tries per kiosk, hits and misses alike, per minute and per day.
+    ratelimit.hit(f"badge:device:{kiosk.id}", LOOKUPS_PER_MINUTE, 60)
+    ratelimit.hit(f"badge-day:device:{kiosk.id}", BADGE_LOOKUPS_PER_DAY, 86_400)
+    badge = f"{get_settings().building_badge_prefix}{body.number}"
+    try:
+        found = building.active_visit(body.number, clock.today())
+    except SQLAlchemyError:
+        log.exception("building-floor VMS database unreachable")
+        raise HTTPException(503, "building_unavailable") from None
+    number = re.sub(r"[^A-Z0-9-]", "", (found.id_number if found else "").upper())
+    code = _guess_id_type(db, number) if number else None
+    if found is None or code is None:
+        # Misses are logged too: a run of them from one kiosk is someone trying badge numbers.
+        record(db, action="KIOSK_BUILDING_LOOKUP", entity_type="building_badge", entity_id=None, kiosk=kiosk,
+               detail={"badge": badge, "found": False})  # fmt: skip
+        db.commit()
+        raise HTTPException(404, "badge_not_found")
+    type_id = id_type_id(db, code)
+    # A number breaking its type's rule is one we already hold that way (legacy data): it is kept as stored.
+    with contextlib.suppress(ValueError):
+        number = validation.clean_id_number(code, number)
+    returning = returning_by_number(db, kiosk, code, number, via="building")
+    record(
+        db,
+        action="KIOSK_BUILDING_LOOKUP",
+        entity_type="building_badge",
+        entity_id=None,
+        kiosk=kiosk,
+        detail={"badge": badge, "found": True, "known": returning is not None},
+    )
+    token = face = None
+    if not (returning and returning.has_id_card):
+        card = _building_image(found.id_card_path)
+        token = _pending(db, kiosk, type_id, "BUILDING", card, None) if card else None
+    if not (returning and returning.face_photo):
+        photo = _building_image(found.face_path)
+        face = f"data:image/jpeg;base64,{base64.b64encode(photo[0]).decode()}" if photo else None
     db.commit()
-    return OcrOut(**ocr_result, document_token=token, returning=returning)
+    return BuildingCardOut(
+        lobby_name=found.name,
+        name=returning.name if returning else found.name,
+        id_type_id=type_id,
+        id_number=number,
+        phone=found.phone or None,
+        company=found.company or None,
+        document_token=token,
+        face_photo=face,
+        returning=returning,
+    )
+
+
+def _building_image(path: str) -> tuple[bytes, int, int] | None:
+    """One of their images, checked and re-encoded like any upload; None when it is missing or not an image."""
+    raw = building.fetch_image(path) if path else None
+    if raw is None:
+        return None
+    try:
+        return storage.decode_image(raw, building.MAX_IMAGE_BYTES)
+    except HTTPException:
+        return None

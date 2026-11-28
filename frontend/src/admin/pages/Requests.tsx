@@ -214,7 +214,7 @@ export function RequestModal({ id, onClose, onChanged }: { id: number; onClose: 
           <div><dt>Keperluan</dt><dd>{r.purpose?.name ?? "—"}</dd></div>
           <div><dt>Lantai tujuan</dt><dd>{r.floor?.name ?? "—"}</dd></div>
           <div><dt>Tanggal kunjungan</dt><dd>{fmtRange(r.start_date, r.end_date)}</dd></div>
-          <div><dt>Cara input</dt><dd>{r.entry_mode === "MANUAL" ? "Diketik manual (foto kartu)" : r.entry_mode === "CAMERA" ? "Foto kamera" : r.entry_mode === "SCAN" ? "Pemindai" : r.entry_mode === "STAFF" ? `Didaftarkan oleh ${r.registered_by?.name ?? "pegawai"}` : r.entry_mode === "API" ? `Sistem lain: ${r.api_key?.name ?? "API"}` : "—"}</dd></div>
+          <div><dt>Cara input</dt><dd>{r.entry_mode === "MANUAL" ? (r.card_captured ? "Diketik manual (foto kartu)" : "Diketik manual (foto kartu dari kunjungan sebelumnya)") : r.entry_mode === "CAMERA" ? "Foto kamera" : r.entry_mode === "SCAN" ? "Pemindai" : r.entry_mode === "STAFF" ? `Didaftarkan oleh ${r.registered_by?.name ?? "pegawai"}` : r.entry_mode === "API" ? `Sistem lain: ${r.api_key?.name ?? "API"}` : r.entry_mode === "BUILDING" ? "Kartu Visitor gedung" : "—"}</dd></div>
           <div><dt>No. HP</dt><dd>{person?.phone || "—"}</dd></div>
           <div><dt>Email</dt><dd>{person?.email || "—"}</dd></div>
           <div><dt>No. dokumen</dt><dd>{r.document_number || "—"}</dd></div>

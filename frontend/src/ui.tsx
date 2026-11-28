@@ -75,11 +75,13 @@ export function Shell({
 
 export function NavFooter({
   onNext,
+  onBack,
   nextLabel,
   busy,
   hideNext,
 }: {
   onNext?: () => void;
+  onBack?: () => void; // a step inside the screen; default: the previous screen
   nextLabel?: string;
   busy?: boolean;
   hideNext?: boolean;
@@ -88,7 +90,7 @@ export function NavFooter({
   const { back, fromReview } = useFlow();
   return (
     <>
-      <button className="btn ghost" onClick={back} disabled={busy}>
+      <button className="btn ghost" onClick={onBack ?? back} disabled={busy}>
         <ChevronLeft size={36} /> {t("nav.back")}
       </button>
       {!hideNext && (
@@ -347,7 +349,6 @@ export function OptionCard({
   icon,
   title,
   hint,
-  tag,
   wide,
 }: {
   on: boolean;
@@ -355,7 +356,6 @@ export function OptionCard({
   icon: ReactNode;
   title: string;
   hint?: string;
-  tag?: ReactNode;
   wide?: boolean;
 }) {
   return (
@@ -364,7 +364,6 @@ export function OptionCard({
       <span className="opt-text">
         <b>{title}</b>
         {hint && <span>{hint}</span>}
-        {tag}
       </span>
     </button>
   );

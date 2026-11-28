@@ -75,7 +75,10 @@ export function Personal() {
 
   const submit = () => {
     setTried(true);
-    if (!hasErrors(personalErrors(draft))) next();
+    if (hasErrors(personalErrors(draft))) return;
+    // The card photo was skipped for a number on file; a different number now needs its own card image.
+    if (!draft.documentToken && !draft.returning?.has_id_card) return go("scan");
+    next();
   };
 
   // Fast lane: half of all visits are the same technicians coming back; reuse their last visit and jump to the summary.

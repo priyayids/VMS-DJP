@@ -67,9 +67,9 @@ def test_masters_require_login(client):
 
 
 def test_kiosk_options_only_active_and_seksi_from_master_data(client, db):
-    from app.masters.models import EscortStaff
+    from app.masters.models import SeksiStaff
 
-    rina, budi = EscortStaff(name="Rina", sort_order=2), EscortStaff(name="Budi", sort_order=1)
+    rina, budi = SeksiStaff(name="Rina", sort_order=2), SeksiStaff(name="Budi", sort_order=1)
     db.add_all(
         [
             Floor(name="DC", sort_order=2),
@@ -78,7 +78,7 @@ def test_kiosk_options_only_active_and_seksi_from_master_data(client, db):
             VisitPurpose(name="Monitoring"),
             rina,
             budi,
-            EscortStaff(name="Gone", active=False),
+            SeksiStaff(name="Gone", active=False),
         ]
     )
     make_user(db, "SEKSI_PKL")  # a user account is no longer a kiosk choice
@@ -87,7 +87,15 @@ def test_kiosk_options_only_active_and_seksi_from_master_data(client, db):
     body = client.get("/api/v1/kiosk/options", headers={"X-Kiosk-Token": token}).json()
     assert [f["name"] for f in body["floors"]][:2] == ["UPS", "DC"] and "Old" not in str(body["floors"])
     assert body["seksi_pkl"] == [{"id": budi.id, "name": "Budi"}, {"id": rina.id, "name": "Rina"}]  # Master Data order
-    assert set(body) == {"id_types", "floors", "purposes", "device_types", "device_brands", "seksi_pkl"}
+    assert set(body) == {
+        "id_types",
+        "floors",
+        "purposes",
+        "device_types",
+        "device_brands",
+        "seksi_pkl",
+        "building_badge_prefix",
+    }
     assert {"id", "code", "name", "format", "min_length", "max_length", "charset"} == set(
         body["id_types"][0]
     )  # code: kiosk only

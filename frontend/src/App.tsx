@@ -8,6 +8,7 @@ import { emptyDraft, type Draft, type Screen } from "./types";
 import { Saver } from "./screens/Saver";
 import { IdType } from "./screens/IdType";
 import { Scan } from "./screens/Scan";
+import { Badge } from "./screens/Badge";
 import { Personal } from "./screens/Personal";
 import { Photo } from "./screens/Photo";
 import { Visit } from "./screens/Visit";
@@ -27,6 +28,7 @@ const SCREENS: Record<Screen, () => React.JSX.Element> = {
   saver: Saver,
   idType: IdType,
   scan: Scan,
+  badge: Badge,
   personal: Personal,
   photo: Photo,
   visit: Visit,
@@ -120,9 +122,12 @@ export default function App() {
 
   const back = useCallback(() => {
     if (fromReview) return go("review");
+    // Kartu Visitor sits beside the ORDER: badge ↔ idType, and its form steps back to the badge, not the scanner.
+    if (screen === "badge") return go("idType");
+    if (screen === "personal" && draft.entryMode === "BUILDING") return go("badge");
     const i = ORDER.indexOf(screen);
     i <= 0 ? reset() : go(ORDER[i - 1]);
-  }, [fromReview, go, reset, screen]);
+  }, [draft.entryMode, fromReview, go, reset, screen]);
 
   // Idle detection: any touch/key restarts the timer; the saver and ticket screens manage themselves.
   useEffect(() => {

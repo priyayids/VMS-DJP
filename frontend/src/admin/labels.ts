@@ -31,6 +31,7 @@ const ACTIVITY: Record<string, Activity> = {
   VIEW_ID: { label: "Melihat data identitas", icon: Eye, sensitivity: "sensitive" },
   VIEW_ID_IMAGE: { label: "Melihat foto identitas", icon: IdCard, sensitivity: "sensitive" },
   KIOSK_RETURNING_LOOKUP: { label: "Cek pengunjung lama (kiosk)", icon: UserSearch, sensitivity: "sensitive" },
+  KIOSK_BUILDING_LOOKUP: { label: "Cek Kartu Visitor gedung (kiosk)", icon: UserSearch, sensitivity: "sensitive" },
   KIOSK_CREATE: { label: "Membuat kiosk token", icon: KeyRound, sensitivity: "sensitive" },
   KIOSK_UPDATE: { label: "Mengubah kiosk token", icon: KeyRound, sensitivity: "normal" },
   KIOSK_DELETE: { label: "Menghapus kiosk token", icon: Trash2, sensitivity: "sensitive" },

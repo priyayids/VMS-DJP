@@ -14,7 +14,9 @@ class PendingDocument(Timestamps, Base):
     """An ID image read at the kiosk but not yet attached to a visit. Single use, bound to its kiosk, expires in 1 h."""
 
     __tablename__ = "pending_document"
-    __table_args__ = (CheckConstraint("source IN ('SCANNER', 'CAMERA')", name="ck_pending_document_source"),)
+    __table_args__ = (
+        CheckConstraint("source IN ('SCANNER', 'CAMERA', 'BUILDING')", name="ck_pending_document_source"),
+    )
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     token: Mapped[str] = mapped_column(String(64), unique=True)
     kiosk_id: Mapped[int] = mapped_column(ForeignKey("kiosk_device.id"))

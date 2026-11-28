@@ -33,6 +33,7 @@ export interface VisitDetail extends VisitRow {
   escort: Ref | null; // old visits: a Master Data entry (preselected at the desk)
   escort_person: Ref | null; // the kiosk's pendamping, from visitor data
   registered_by: Ref | null; // the employee who registered the guest in the admin (entry_mode STAFF)
+  card_captured: boolean; // an ID card image was taken for this visit (false: the one on file was reused)
   api_key: Ref | null; // the other system that sent it (entry_mode API)
   seksi_pkl: Ref | null; entry_mode: string | null; devices: DeviceRow[];
   attendance: AttendanceOut[]; open_attendance_id: number | null;
@@ -70,6 +71,7 @@ export interface ReportRow {
 export interface AuditOut {
   id: number; at: string; actor_name: string; action: string; entity_type: string; entity_id: number | null;
   detail: Record<string, unknown> | null; description: string | null; entity_name: string | null;
+  summary: string; // the plain sentence the log shows, built by the server
 }
 export interface UserRow {
   id: number; username: string; name: string; role_id: number; role_code: string; active: boolean;
@@ -81,6 +83,7 @@ export interface KioskOptions {
   id_types: (IdTypeOut & { code: IdType })[];
   floors: MasterItem[]; purposes: MasterItem[]; device_types: MasterItem[];
   device_brands: MasterItem[]; seksi_pkl: Ref[]; // Master Data "Seksi PERKASA"
+  building_badge_prefix: string | null; // "Kartu Visitor" offered, e.g. "T-" before the typed number; null: not set up
 }
 /** A visitor as the kiosk may show it (pendamping search): masked ID, no contact data. */
 export interface PersonHit { id: number; name: string; id_type_id: number; id_type_name: string; id_number_masked: string; company: string | null }
@@ -91,5 +94,5 @@ export interface LastVisit {
 export interface OcrResult {
   fields: Partial<Record<"id_number" | "name" | "birth_date" | "sex" | "nationality", string>>;
   confidence: Record<string, number>; warnings: string[]; document_token: string;
-  returning: { name: string; phone: string | null; email: string | null; company: string | null; last_visit: LastVisit | null; face_photo: string | null } | null;
+  returning: { name: string; phone: string | null; email: string | null; company: string | null; last_visit: LastVisit | null; face_photo: string | null; has_id_card: boolean } | null;
 }

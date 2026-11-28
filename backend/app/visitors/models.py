@@ -8,7 +8,14 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, object_session
 from app.core.db import Base, Timestamps
 
 DOC_KINDS = ("ID_CARD", "FACE_PHOTO")
-DOC_SOURCES = ("SCANNER", "CAMERA", "LEGACY", "MANUAL", "UPLOAD")  # UPLOAD: file from the employee registration
+DOC_SOURCES = (
+    "SCANNER",
+    "CAMERA",
+    "LEGACY",
+    "MANUAL",
+    "UPLOAD",
+    "BUILDING",
+)  # UPLOAD: employee registration; BUILDING: building-floor VMS
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -83,14 +90,14 @@ class Visitor(Timestamps, Base):
 class VisitorDocument(Timestamps, Base):
     __tablename__ = "visitor_document"
     __table_args__ = (
-        CheckConstraint(_in("kind", DOC_KINDS), name="ck_visitor_document_kind"),
+        CheckConstraint(_in("document_type", DOC_KINDS), name="ck_visitor_document_document_type"),
         CheckConstraint(_in("source", DOC_SOURCES), name="ck_visitor_document_source"),
-        Index("ix_visitor_document_visitor", "visitor_id", "kind", text("captured_at DESC")),
+        Index("ix_visitor_document_visitor", "visitor_id", "document_type", text("captured_at DESC")),
     )
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     visitor_id: Mapped[int] = mapped_column(ForeignKey("visitor.id"))
     visit_request_id: Mapped[int | None] = mapped_column(ForeignKey("visit_request.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(20))
+    document_type: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(20))
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
     sha256: Mapped[str] = mapped_column(String(64))

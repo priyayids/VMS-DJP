@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, Keyboard, PlugZap, Power, RotateCcw, ScanLine } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
-import { NavFooter, Shell } from "../ui";
+import { Field, NavFooter, Shell } from "../ui";
 import { agentStatus, cancelScan, scanCard, ScanError, type AgentState } from "../api/agent";
-import { readCard } from "../api/kiosk";
+import { lookupReturning, readCard } from "../api/kiosk";
 import { useIdTypeId } from "../kioskData";
 import type { OcrResult } from "../api/types";
 import { firstName, type EntryMode } from "../types";
+import { cleanIdNumber, ID_MAX, idNumberError } from "../validation";
 import { CardCamera } from "./CardCamera";
 import { ScannerArt } from "./ScannerArt";
 
@@ -19,11 +20,18 @@ export function Scan() {
   const { draft, update, go, setOcrFilled, setReturningName } = useFlow();
   const typeId = useIdTypeId();
   const cameraOnly = draft.idType === "PASPOR" || draft.idType === "LAINNYA"; // the scanner only takes ID-1 cards
-  const [phase, setPhase] = useState<Phase>(cameraOnly ? "camera" : "scanner");
+  // Kartu Visitor without an ID image from either side: the identity is already confirmed, so the card is only
+  // photographed for the archive (no OCR that could overwrite it), straight from the badge screen.
+  const building = draft.entryMode === "BUILDING";
+  const [phase, setPhase] = useState<Phase>(building ? "manual" : cameraOnly ? "camera" : "scanner");
   const [agent, setAgent] = useState<AgentState>("connected");
+  const [buttonMode, setButtonMode] = useState(false); // the visitor presses the scanner's button (Windows fallback)
   const [failures, setFailures] = useState(0);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0); // bumped to try again after "scanner busy" (the agent state stays "connected")
+  const [number, setNumber] = useState(draft.idNumber); // manual entry: the ID number, asked before the card photo
+  const [numberDone, setNumberDone] = useState(building);
+  const [tried, setTried] = useState(false);
   const scanning = useRef<AbortController | null>(null);
   const alive = useRef(true);
 
@@ -72,7 +80,10 @@ export function Scan() {
     let stop = false;
     const poll = async () => {
       const s = await agentStatus();
-      if (!stop) setAgent(s);
+      if (!stop) {
+        setAgent(s.state);
+        setButtonMode(s.button);
+      }
     };
     poll();
     const id = setInterval(poll, 2000);
@@ -143,9 +154,9 @@ export function Scan() {
     try {
       const r = await readCard({ id_type_id: typeId(draft.idType!), source: "CAMERA", images: [b64], ocr: false });
       if (!alive.current) return; // reset meanwhile: this token must not leak into the next visitor's session
-      update({ documentToken: r.document_token, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [], returning: null });
+      // the number step already looked the visitor up: keep what it found
+      update({ documentToken: r.document_token, entryMode: building ? "BUILDING" : "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
       setOcrFilled(false);
-      setReturningName(null);
       go("personal");
     } catch {
       if (alive.current) setPhase("failed");
@@ -154,22 +165,78 @@ export function Scan() {
     }
   };
 
+  // Back inside manual entry: card photo -> number (kept for correcting), number -> scanner or camera.
+  const manualBack = () => {
+    if (building) go("badge");
+    else if (numberDone) setNumberDone(false);
+    else setPhase(cameraOnly ? "camera" : "scanner");
+  };
+
+  // Manual entry starts with the ID number: a visitor whose card is already on file skips photographing it.
+  const checkNumber = async () => {
+    setTried(true);
+    if (!number || idNumberError({ ...draft, idNumber: number }) || busy) return;
+    setBusy(true);
+    try {
+      const ret = await lookupReturning(typeId(draft.idType!), number);
+      if (!alive.current) return;
+      update({
+        idNumber: number,
+        returning: ret,
+        ...(ret ? { name: ret.name, phone: ret.phone ?? "", email: ret.email ?? "", company: ret.company ?? "", photo: ret.face_photo } : {}),
+      });
+      setReturningName(ret ? firstName(ret.name) : null);
+      if (ret?.has_id_card) {
+        update({ documentToken: null, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
+        setOcrFilled(false);
+        go("personal");
+      } else setNumberDone(true);
+    } catch {
+      if (alive.current) setNumberDone(true); // offline or refused: photograph the card as before
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
   const title =
     phase === "failed" ? t("scan.unreadable")
     : phase === "camera" ? t("scan.cameraTitle")
-    : phase === "manual" ? t("scan.manualTitle")
+    : phase === "manual" ? t(numberDone ? "scan.manualTitle" : "scan.numberTitle")
     : agent === "unreachable" ? t("scan.agentDown")
     : t("scan.title");
   const sub =
     phase === "failed" ? t("scan.unreadableSub")
     : phase === "camera" ? t("scan.cameraSub")
-    : phase === "manual" ? t("scan.manualSub")
+    : phase === "manual" ? t(building ? "scan.buildingSub" : numberDone ? "scan.manualSub" : "scan.numberSub")
     : agent === "unreachable" ? t("scan.agentDownSub")
     : t("scan.sub");
 
   return (
-    <Shell screen="scan" title={title} sub={sub} footer={<NavFooter hideNext busy={phase === "reading" || busy} />}>
-      {phase === "camera" || phase === "manual" ? (
+    <Shell
+      screen="scan"
+      title={title}
+      sub={sub}
+      footer={
+        phase === "manual" && !numberDone
+          ? <NavFooter onNext={checkNumber} onBack={manualBack} busy={busy} nextLabel={busy ? t("personal.checking") : undefined} />
+          : <NavFooter hideNext onBack={phase === "manual" ? manualBack : undefined} busy={phase === "reading" || busy} />
+      }
+    >
+      {phase === "manual" && !numberDone ? (
+        <div className="card">
+          <Field required label={t(`f.idNumber.${draft.idType ?? "KTP"}`)} error={tried ? idNumberError({ ...draft, idNumber: number }) : undefined}>
+            <input
+              className="input mono"
+              value={number}
+              inputMode={["KTP", "SIM", "NIP"].includes(draft.idType ?? "") ? "numeric" : "text"}
+              autoComplete="off"
+              autoFocus
+              onChange={(e) => setNumber(cleanIdNumber(draft.idType, e.target.value).slice(0, ID_MAX[draft.idType ?? "KTP"]))}
+              onKeyDown={(e) => e.key === "Enter" && checkNumber()}
+            />
+          </Field>
+        </div>
+      ) : phase === "camera" || phase === "manual" ? (
         <>
           <CardCamera busy={busy} onCapture={phase === "manual" ? manualPhoto : (b) => read([b], "CAMERA")} />
           {phase === "camera" && (
@@ -219,7 +286,7 @@ export function Scan() {
               <ol className="scan-steps">
                 <li>{t("scan.step1")}</li>
                 <li>{t("scan.step2")}</li>
-                <li>{t("scan.step3")}</li>
+                <li>{t(buttonMode ? "scan.step3Button" : "scan.step3")}</li>
               </ol>
               <button className={`btn ${agent === "unreachable" ? "primary" : "ghost wide"}`} onClick={() => toCamera("camera")}>
                 <Camera size={32} /> {t("scan.useCamera")}
