@@ -11,7 +11,8 @@ One script, `install.sh`, sets up a kiosk PC:
   *Settings → Users → Automatic Login*.
 - **Google Chrome** (recommended: `.deb` from google.com/chrome) or Chromium.
 - The Plustek MobileOffice D600 Plus on USB, plus the camera.
-- Network access to the server, and internet during the install (packages and `uv`).
+- Network access to the server. Internet during the install (packages and `uv`), **or** the offline bundle
+  (`deploy/OFFLINE.md`): with `offline/` next to `install.sh` it installs everything from there, on Ubuntu **24.04**.
 - A kiosk token from the server: `.\vms.ps1 add-kiosk "Kiosk Lobi"`.
 
 ## 2. Install

@@ -4,9 +4,11 @@
 |---|---|---|
 | [`server-windows/`](server-windows/README.md) | The server: Windows Server + Docker (database, API, web) | `install.cmd` |
 | [`kiosk-linux/`](kiosk-linux/README.md) | Each kiosk PC: Debian/Ubuntu (scanner agent, kiosk browser) | `sudo ./install.sh` |
+| [`kiosk-windows/`](kiosk-windows/README.md) | A kiosk PC on Windows 10/11 (scanner agent over the official driver) | `install.cmd` |
+| [`offline/`](OFFLINE.md) | The offline bundle for sites without internet, and the deploy plan | `deploy/OFFLINE.md` |
 | `dev/` | Developer machines only: local PostgreSQL | `docker compose -f deploy/dev/compose.yml up -d --wait` |
 
-Order for a new site:
+Order for a new site (no internet on site: build the bundle first, `OFFLINE.md`):
 1. Install the server.
 2. Create one kiosk token per kiosk on the server.
 3. Install each kiosk.

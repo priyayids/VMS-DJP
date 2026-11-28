@@ -22,11 +22,18 @@ samples/
 out/
 !deploy/dev/db-init/*.sql
 !backend/tests/fixtures/*.sql
+!deploy/dev/building-db/init/*.sql
 agent/.venv/
 deploy/server-windows/.env
 deploy/server-windows/legacy/
 deploy/server-windows/logs/
+deploy/server-windows/reports/
 deploy/server-windows/vms-root.crt
+# offline bundle payload (deploy/offline/build-bundle.sh writes it under dist/)
+deploy/server-windows/images/
+deploy/kiosk-linux/offline/
+deploy/kiosk-windows/offline/
+deploy/docker-kit/
 
 # build caches
 *.tsbuildinfo

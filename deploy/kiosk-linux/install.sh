@@ -42,8 +42,25 @@ KIOSK_HOME=$(getent passwd "$KIOSK_USER" | cut -d: -f6)
 as_user() { sudo -u "$KIOSK_USER" -H "$@"; }
 
 say "Installing packages"
-apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates libnss3-tools libusb-1.0-0 rsync openssl >/dev/null
+PKGS="curl ca-certificates libnss3-tools libusb-1.0-0 rsync openssl"
+OFFLINE=$HERE/offline  # made by deploy/offline/build-bundle.sh: local apt repo, uv, wheel cache (Ubuntu 24.04)
+if [ -d "$OFFLINE/debs" ]; then
+  # A local repo, not dpkg -i: apt still resolves against what is installed and never downgrades anything.
+  # Own source list and package lists: apt must not see the online Ubuntu lists, or it wants their newer versions.
+  APT_DIR=$(mktemp -d)
+  mkdir -p "$APT_DIR/parts" "$APT_DIR/lists/partial"  # lists apart from the source file: update cleans its dir
+  echo "deb [trusted=yes] file:$OFFLINE/debs ./" > "$APT_DIR/sources.list"
+  APT_OPTS=(-o Dir::Etc::sourcelist="$APT_DIR/sources.list" -o Dir::Etc::sourceparts="$APT_DIR/parts"
+    -o Dir::State::Lists="$APT_DIR/lists")
+  apt-get update -qq "${APT_OPTS[@]}"
+  command -v google-chrome-stable >/dev/null || PKGS="$PKGS google-chrome-stable"
+  # shellcheck disable=SC2086
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${APT_OPTS[@]}" $PKGS >/dev/null
+  rm -rf "$APT_DIR"
+else
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $PKGS >/dev/null
+fi
 
 BROWSER=""
 for b in google-chrome-stable google-chrome chromium chromium-browser; do
@@ -129,14 +146,24 @@ EOF
 
 # --- Scanner agent ----------------------------------------------------------------------------------------
 say "Installing the scanner agent"
-if ! command -v uv >/dev/null; then
+if [ -x "$OFFLINE/uv" ]; then
+  install -m 755 "$OFFLINE/uv" /usr/local/bin/uv
+elif ! command -v uv >/dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh >/dev/null
 fi
 mkdir -p "$PREFIX"
 rsync -a --delete --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache --exclude tests \
   "$AGENT_SRC/" "$PREFIX/agent/"
 # Python lives under /opt/vms (not /root), so the service user can run it.
-(cd "$PREFIX/agent" && UV_PYTHON_INSTALL_DIR=$PREFIX/python UV_CACHE_DIR=/var/cache/vms-uv uv sync --frozen --no-dev -q)
+if [ -d "$OFFLINE/uv-cache" ]; then
+  # Offline: wheels from the bundle's cache, the system Python 3.12 (Ubuntu 24.04), no downloads at all.
+  command -v python3.12 >/dev/null || die "offline install needs Ubuntu 24.04 (python3.12); this system has none"
+  rsync -a "$OFFLINE/uv-cache/" /var/cache/vms-uv/
+  (cd "$PREFIX/agent" && UV_CACHE_DIR=/var/cache/vms-uv UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never \
+    uv sync --frozen --no-dev -q --python python3.12)
+else
+  (cd "$PREFIX/agent" && UV_PYTHON_INSTALL_DIR=$PREFIX/python UV_CACHE_DIR=/var/cache/vms-uv uv sync --frozen --no-dev -q)
+fi
 
 groupadd -f scanner
 id "$AGENT_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$AGENT_USER"
