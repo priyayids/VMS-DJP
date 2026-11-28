@@ -100,7 +100,7 @@ def test_returning_visitor_prefill(client, db, kiosk, fake_ocr):
     db.add(v)
     db.flush()
     visit = make_visit(db, visitor_id=v.id, details="Monitoring UPS")
-    db.add(VisitDevice(visit_request_id=visit.id, type="Laptop", brand="Dell", purpose="Konfigurasi"))
+    db.add(VisitDevice(visit_request_id=visit.id, device_type="Laptop", device_brand="Dell", purpose="Konfigurasi"))
     db.flush()
     body = ocr(client, kiosk, [FRONT]).json()
     assert body["returning"]["phone"] == "081234567890"
@@ -207,8 +207,9 @@ def test_returning_prefill_includes_the_latest_face_photo(client, db, kiosk, fak
     for i, data in enumerate((b"old-photo", b"new-photo")):
         key = f"visitors/{v.id}/face_photo/{i}.jpg"
         storage.write(key, data)
-        db.add(VisitorDocument(visitor_id=v.id, kind="FACE_PHOTO", source="CAMERA", storage_key=key, sha256=str(i),
-                               mime="image/jpeg", captured_at=clock.now() + timedelta(minutes=i)))  # fmt: skip
+        db.add(VisitorDocument(visitor_id=v.id, document_type="FACE_PHOTO", source="CAMERA", storage_key=key,
+                               sha256=str(i), mime="image/jpeg",
+                               captured_at=clock.now() + timedelta(minutes=i)))  # fmt: skip
     db.flush()
     photo = ocr(client, kiosk, [FRONT]).json()["returning"]["face_photo"]
     assert photo == "data:image/jpeg;base64," + base64.b64encode(b"new-photo").decode()

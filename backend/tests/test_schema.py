@@ -102,13 +102,13 @@ def test_usernames_unique_case_insensitive_but_distinct_names_allowed(db):
         db.flush()
 
 
-def test_all_keys_are_bigint(db):
+def test_all_keys_are_bigint(db):  # request_id is the X-Request-ID text, not a key
     rows = db.execute(
         text("""
         SELECT table_name, column_name, data_type FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name <> 'alembic_version'
-          AND (column_name = 'id' OR column_name LIKE '%\\_id' OR column_name IN ('decided_by', 'checked_in_by',
-               'checked_out_by')) AND column_name NOT IN ('legacy_id') AND data_type <> 'bigint'
+          AND (column_name = 'id' OR column_name LIKE '%\\_id') AND column_name NOT IN ('legacy_id', 'request_id')
+          AND data_type <> 'bigint'
     """)
     ).all()
     assert rows == []

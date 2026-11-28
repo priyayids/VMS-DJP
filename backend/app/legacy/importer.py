@@ -19,7 +19,7 @@ from app.core.normalize import normalize_id_number, normalize_phone, normalize_t
 from app.legacy import transform as t
 from app.legacy.models import LegacyAttendanceArchive
 from app.legacy.report import Report
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
+from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose
 from app.rbac.models import Role
 from app.visitors.models import Visitor, VisitorDocument, id_type_id
 from app.visitors.router import resolve_company
@@ -36,7 +36,7 @@ ROLES = {"Super Administrator": "SUPER_ADMIN", "Seksi PKL": "SEKSI_PKL", "Securi
 MASTERS = {  # legacy table -> (model, name column, description column)
     "tbl_master_floor": (Floor, "floor", "description"),
     "tbl_master_visit_purpose": (VisitPurpose, "visit_purpose", None),
-    "tbl_master_accompanying_staff": (EscortStaff, "staff_name", None),
+    "tbl_master_accompanying_staff": (SeksiStaff, "staff_name", None),
     "tbl_master_device_type": (DeviceType, "device_type", None),
     "tbl_master_device_brand": (DeviceBrand, "device_brand", None),
 }
@@ -218,14 +218,17 @@ def import_visits(ctx: Ctx) -> None:
         visit.details = (r["details"] or "").strip()
         visit.document_number = (r["document_number"] or "").strip() or None
         visit.status = t.status(r["status"])
-        visit.escort_staff_id = t.master_ref(r["accompanying_staff"], *ref["accompanying_staff"])
-        visit.seksi_pkl_user_id = seksi
+        visit.legacy_escort_staff_id = t.master_ref(r["accompanying_staff"], *ref["accompanying_staff"])
+        visit.legacy_seksi_user_id = seksi
         if created := t.wib(r["created_at"]):
             visit.created_at = created
         ctx.db.add(visit)
         ctx.db.flush()
         ctx.db.query(VisitDevice).filter_by(visit_request_id=visit.id).delete()
-        ctx.db.add_all(VisitDevice(visit_request_id=visit.id, **d) for d in t.devices(r["daftar_perangkat"]))
+        ctx.db.add_all(
+            VisitDevice(visit_request_id=visit.id, device_type=d["type"], device_brand=d["brand"], purpose=d["purpose"])
+            for d in t.devices(r["daftar_perangkat"])
+        )
         ctx.visit_by_ticket[visit.ticket_code] = visit.id
         ctx.visit_end[visit.id] = end
         ctx.report.outcome("tbl_visit_request", "imported")
@@ -274,7 +277,7 @@ def import_attendance(ctx: Ctx) -> None:
             ctx.report.note("tbl_visitor_check", r["id"], "repaired_checkout")
         elif r["check_out_time"] is not None or existing is None or existing.checked_out_at is None:
             a.checked_out_at = t.wib(r["check_out_time"])  # a check-out done in the new system is kept on rerun
-        a.escort_staff_id = t.master_ref(r["accompanying_staff"], *staff)
+        a.seksi_staff_id = t.master_ref(r["accompanying_staff"], *staff)
         ctx.report.outcome("tbl_visitor_check", "imported")
     ctx.db.flush()
 
@@ -303,7 +306,7 @@ def import_audit(ctx: Ctx) -> None:
     values = [
         {
             "legacy_id": r["id"],
-            "at": t.wib(r["timestamps"] or r["created_at"]),
+            "occurred_at": t.wib(r["timestamps"] or r["created_at"]),
             "actor_user_id": ctx.users_by_username.get((r["username"] or "").lower()),
             "actor_name": (r["username"] or "unknown")[:150],
             "action": (r["activity"] or "UNKNOWN")[:30],
@@ -353,7 +356,7 @@ def import_documents(ctx: Ctx) -> None:
                 width, height = png_size(data)
                 doc = VisitorDocument(
                     visitor_id=visitor_id,
-                    kind=kind,
+                    document_type=kind,
                     source="LEGACY",
                     sha256=digest,
                     mime="image/png",

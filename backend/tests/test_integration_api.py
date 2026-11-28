@@ -54,8 +54,8 @@ def test_register_visit_pending_with_uploaded_card(client, db, key, refs):  # no
     r = client.post(f"{API}/visits", json=visit(client, key, refs), headers=key)
     assert r.status_code == 201 and r.json()["data"]["status"] == "PENDING"
     v = db.query(VisitRequest).filter_by(ticket_code=r.json()["data"]["ticket_code"]).one()
-    assert v.entry_mode == "API" and v.api_key_id is not None and v.kiosk_id is None and v.registered_by is None
-    kinds = {d.kind: d.source for d in db.query(VisitorDocument).filter_by(visit_request_id=v.id)}
+    assert v.entry_mode == "API" and v.api_key_id is not None and v.kiosk_id is None and v.registered_by_user_id is None
+    kinds = {d.document_type: d.source for d in db.query(VisitorDocument).filter_by(visit_request_id=v.id)}
     assert kinds == {"ID_CARD": "UPLOAD", "FACE_PHOTO": "UPLOAD"}
 
 
@@ -245,7 +245,7 @@ def test_transparent_png_upload_is_stored_on_white(client, db, key, refs):  # no
         f"{API}/visits", json=visit(client, key, refs, id_card=card.json()["data"]["upload_id"]), headers=key
     )
     v = db.query(VisitRequest).filter_by(ticket_code=r.json()["data"]["ticket_code"]).one()
-    doc = db.query(VisitorDocument).filter_by(visit_request_id=v.id, kind="ID_CARD").one()
+    doc = db.query(VisitorDocument).filter_by(visit_request_id=v.id, document_type="ID_CARD").one()
     from app.documents import storage
 
     stored = Image.open(storage.path_for(doc.storage_key)).convert("RGB")

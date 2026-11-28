@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.normalize import mask_id, normalize_ticket
 from app.core.paging import Page, Paging, paging
-from app.masters.models import EscortStaff, Floor, VisitPurpose
+from app.masters.models import Floor, SeksiStaff, VisitPurpose
 from app.rbac.deps import require
 from app.visitors.models import Company, Visitor
 from app.visits.models import Attendance, VisitDevice, VisitRequest
@@ -113,7 +113,7 @@ class ReportPage(Page[ReportRow]):
 def _report_query(from_: date | None, to: date | None, status: str | None, q: str | None) -> Select:
     entry = aliased(Attendance)
     earlier = aliased(Attendance)
-    entry_escort, visit_escort = aliased(EscortStaff), aliased(EscortStaff)
+    entry_escort, visit_escort = aliased(SeksiStaff), aliased(SeksiStaff)
     escort_person = aliased(Visitor)  # the kiosk's pendamping (visitor data), for visits without a desk escort
     devices = select(func.count()).select_from(VisitDevice).where(VisitDevice.visit_request_id == VisitRequest.id)
     # Counted over all of the visit's entries, so a date filter never renumbers them (2/3 stays 2/3).
@@ -144,8 +144,8 @@ def _report_query(from_: date | None, to: date | None, status: str | None, q: st
         .outerjoin(Company, Company.id == VisitRequest.company_id)
         .outerjoin(VisitPurpose, VisitPurpose.id == VisitRequest.purpose_id)
         .outerjoin(Floor, Floor.id == VisitRequest.floor_id)
-        .outerjoin(entry_escort, entry_escort.id == entry.escort_staff_id)
-        .outerjoin(visit_escort, visit_escort.id == VisitRequest.escort_staff_id)
+        .outerjoin(entry_escort, entry_escort.id == entry.seksi_staff_id)
+        .outerjoin(visit_escort, visit_escort.id == VisitRequest.legacy_escort_staff_id)
         .outerjoin(escort_person, escort_person.id == VisitRequest.escort_visitor_id)
     )
     if from_:

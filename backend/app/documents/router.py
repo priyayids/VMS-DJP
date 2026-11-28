@@ -2,7 +2,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.audit.service import record
@@ -16,7 +16,7 @@ router = APIRouter(tags=["documents"])
 
 class DocumentOut(BaseModel):
     id: int
-    kind: str
+    kind: str = Field(validation_alias="document_type")  # the API keeps the short name
     source: str
     visit_request_id: int | None
     captured_at: datetime
@@ -37,7 +37,7 @@ def document_file(
     doc = db.get(VisitorDocument, document_id)
     if doc is None:
         raise HTTPException(404, "not_found")
-    if doc.kind != "FACE_PHOTO":  # default deny: anything but a face photo is an identity document
+    if doc.document_type != "FACE_PHOTO":  # default deny: anything but a face photo is an identity document
         # ID images may be needed by audit or police; every look is recorded, and only permitted roles get one.
         if "visitor.view_id" not in staff.permissions:
             raise HTTPException(403, "forbidden")

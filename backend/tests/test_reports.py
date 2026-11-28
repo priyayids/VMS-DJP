@@ -75,9 +75,9 @@ def test_report_summary_covers_whole_range_not_just_the_page(client, db):
 
 
 def test_report_has_a_row_per_entry_numbered_over_the_whole_visit(client, db):
-    from app.masters.models import EscortStaff
+    from app.masters.models import SeksiStaff
 
-    andi, budi = EscortStaff(name="Andi"), EscortStaff(name="Budi")
+    andi, budi = SeksiStaff(name="Andi"), SeksiStaff(name="Budi")
     db.add_all([andi, budi])
     db.flush()
     v = make_visit(db, start_date=date(2026, 10, 20), end_date=date(2026, 10, 21), status="APPROVED")
@@ -91,7 +91,7 @@ def test_report_has_a_row_per_entry_numbered_over_the_whole_visit(client, db):
                 visit_request_id=v.id,
                 checked_in_at=datetime.fromisoformat(t_in),
                 checked_out_at=datetime.fromisoformat(t_out) if t_out else None,
-                escort_staff_id=escort.id,
+                seksi_staff_id=escort.id,
             )
         )
     waiting = make_visit(db, start_date=date(2026, 10, 21))  # never checked in: one row, no times
@@ -156,7 +156,7 @@ def test_device_form_pdf(client, db):
     plain = make_visit(db)
     assert client.get(f"/api/v1/visits/{plain.id}/device-form.pdf", headers=h).status_code == 404
     v = make_visit(db, status="APPROVED")
-    db.add(VisitDevice(visit_request_id=v.id, type="Laptop", brand="Dell", purpose="Konfigurasi"))
+    db.add(VisitDevice(visit_request_id=v.id, device_type="Laptop", device_brand="Dell", purpose="Konfigurasi"))
     db.flush()
     r = client.get(f"/api/v1/visits/{v.id}/device-form.pdf", headers=h)
     assert r.status_code == 200 and r.content.startswith(b"%PDF") and r.headers["content-type"] == "application/pdf"
@@ -177,7 +177,9 @@ def test_device_form_full_nik_only_with_reveal_permission_and_audited(client, db
 
     v = make_visit(db, status="APPROVED")
     for i in range(12):  # more devices than fit one page: nothing may be cut
-        db.add(VisitDevice(visit_request_id=v.id, type=f"Laptop {i}", brand="Dell", purpose="Konfigurasi"))
+        db.add(
+            VisitDevice(visit_request_id=v.id, device_type=f"Laptop {i}", device_brand="Dell", purpose="Konfigurasi")
+        )
     db.flush()
     nik = db.get(Visitor, v.visitor_id).id_number
     admin, guard = make_user(db, "SUPER_ADMIN"), make_user(db, "SECURITY")

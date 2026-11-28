@@ -7,7 +7,7 @@ from tests.conftest import auth_header, make_user, make_visitor
 def doc(db, kind: str) -> VisitorDocument:
     v = make_visitor(db)
     d = VisitorDocument(
-        visitor_id=v.id, kind=kind, source="SCANNER", storage_key="x", sha256="0" * 64, mime="image/jpeg"
+        visitor_id=v.id, document_type=kind, source="SCANNER", storage_key="x", sha256="0" * 64, mime="image/jpeg"
     )
     db.add(d)
     db.flush()

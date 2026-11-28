@@ -11,7 +11,7 @@ from app.cli import create_kiosk, create_user, seed_defaults
 from app.core import clock
 from app.core.config import get_settings
 from app.core.normalize import normalize_company
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose
+from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose
 from app.users.models import AppUser
 from app.visitors.models import Company, Visitor, id_type_id
 from app.visits.models import Attendance, VisitDevice, VisitRequest
@@ -124,13 +124,13 @@ def seed_demo(db: Session, password: str, rng: random.Random | None = None, days
     for model, names in [
         (Floor, FLOORS),
         (VisitPurpose, PURPOSES),
-        (EscortStaff, ESCORTS),
+        (SeksiStaff, ESCORTS),
         (DeviceType, DEVICE_TYPES),
         (DeviceBrand, DEVICE_BRANDS),
     ]:
         db.add_all(model(name=n, sort_order=i) for i, n in enumerate(names))
     db.flush()
-    floors, purposes, escorts = (db.query(m).all() for m in (Floor, VisitPurpose, EscortStaff))
+    floors, purposes, escorts = (db.query(m).all() for m in (Floor, VisitPurpose, SeksiStaff))
     token = create_kiosk(db, "Kiosk Lobi (demo)")
 
     companies = [Company(name=n, normalized_name=normalize_company(n)) for n in COMPANIES]
@@ -213,13 +213,13 @@ def _visit(
         details=rng.choice(DETAILS),
         status=status,
         entry_mode=rng.choice(["SCAN", "SCAN", "SCAN", "MANUAL"]),
-        escort_staff_id=rng.choice(escorts).id if devices else None,
+        legacy_escort_staff_id=rng.choice(escorts).id if devices else None,
         seksi_staff_id=rng.choice(escorts).id if devices else None,  # Master Data "Seksi PERKASA"
         created_at=arrive,
         updated_at=arrive,
     )
     if status != "PENDING":
-        v.decided_by, v.decided_at = approver.id, decided
+        v.decided_by_user_id, v.decided_at = approver.id, decided
         if status == "REJECTED":
             v.reject_reason = "Tidak ada janji temu dengan pegawai yang dituju."
     db.add(v)
@@ -228,8 +228,8 @@ def _visit(
         db.add(
             VisitDevice(
                 visit_request_id=v.id,
-                type=rng.choice(DEVICE_TYPES),
-                brand=rng.choice(DEVICE_BRANDS),
+                device_type=rng.choice(DEVICE_TYPES),
+                device_brand=rng.choice(DEVICE_BRANDS),
                 purpose="Pemeliharaan / presentasi",
             )
         )
@@ -242,10 +242,10 @@ def _visit(
         Attendance(
             visit_request_id=v.id,
             checked_in_at=min(checked_in, now),
-            checked_in_by=rng.choice(desk).id,
+            checked_in_by_user_id=rng.choice(desk).id,
             checked_out_at=None if still_inside else out,
-            checked_out_by=None if still_inside else rng.choice(desk).id,
-            escort_staff_id=v.escort_staff_id,
+            checked_out_by_user_id=None if still_inside else rng.choice(desk).id,
+            seksi_staff_id=v.legacy_escort_staff_id,
             created_at=checked_in,
             updated_at=checked_in,
         )

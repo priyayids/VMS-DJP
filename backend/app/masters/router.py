@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.deps import Staff, current_staff
 from app.core.db import get_db
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, MasterItem, VisitPurpose
+from app.masters.models import DeviceBrand, DeviceType, Floor, MasterItem, SeksiStaff, VisitPurpose
 from app.rbac.deps import require
 
 router = APIRouter(prefix="/masters", tags=["masters"])
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/masters", tags=["masters"])
 MASTER_KINDS: dict[str, type[MasterItem]] = {
     "floors": Floor,
     "purposes": VisitPurpose,
-    "escort-staff": EscortStaff,
+    "escort-staff": SeksiStaff,
     "device-types": DeviceType,
     "device-brands": DeviceBrand,
 }

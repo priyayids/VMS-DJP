@@ -43,7 +43,7 @@ def test_documents_copied_and_named(legacy_engine, db, media):
     src, dst = media
     report = run_import(legacy_engine, db, src, dst)
     survivor = db.query(Visitor).filter_by(id_number="3174012345670001").one()
-    docs = {d.kind: d for d in db.query(VisitorDocument).filter_by(visitor_id=survivor.id)}
+    docs = {d.document_type: d for d in db.query(VisitorDocument).filter_by(visitor_id=survivor.id)}
     assert set(docs) == {"FACE_PHOTO", "ID_CARD"}
     card = docs["ID_CARD"]
     assert card.storage_key == f"visitors/{survivor.id}/id_card/{card.id}.png"
@@ -95,7 +95,7 @@ def test_stale_media_file_with_other_content_is_replaced(legacy_engine, db, medi
     """A rehearsal DB reset reuses ids: an old file at the same key must never stay attached to the new row."""
     src, dst = media
     run_import(legacy_engine, db, src, dst)
-    card = db.query(VisitorDocument).filter_by(kind="ID_CARD").one()
+    card = db.query(VisitorDocument).filter_by(document_type="ID_CARD").one()
     (dst / card.storage_key).write_bytes(b"someone else's image")
     run_import(legacy_engine, db, src, dst)
     assert (dst / card.storage_key).read_bytes() == (src / "vu-1" / "ktp" / "card1.png").read_bytes()

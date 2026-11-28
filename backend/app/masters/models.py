@@ -23,10 +23,10 @@ class VisitPurpose(MasterItem, Base):
     __tablename__ = "visit_purpose"
 
 
-class EscortStaff(MasterItem, Base):
+class SeksiStaff(MasterItem, Base):
     """Master Data "Seksi PERKASA": the staff the kiosk offers as Seksi PERKASA and the desk picks at check-in."""
 
-    __tablename__ = "escort_staff"
+    __tablename__ = "seksi_staff"
 
 
 class DeviceType(MasterItem, Base):

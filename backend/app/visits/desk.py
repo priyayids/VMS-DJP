@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record
 from app.auth.deps import Staff
 from app.core import clock
-from app.masters.models import EscortStaff
+from app.masters.models import SeksiStaff
 from app.visits.models import Attendance, VisitRequest
 
 
@@ -25,7 +25,12 @@ def open_attendance(db: Session, visit_id: int) -> Attendance | None:
 def _decide(db: Session, staff: Staff, visit: VisitRequest, status: str, reason: str | None = None) -> None:
     if visit.status != "PENDING":
         raise HTTPException(409, "invalid_status")
-    visit.status, visit.decided_by, visit.decided_at, visit.reject_reason = status, staff.id, clock.now(), reason
+    visit.status, visit.decided_by_user_id, visit.decided_at, visit.reject_reason = (
+        status,
+        staff.id,
+        clock.now(),
+        reason,
+    )
     action = "APPROVE" if status == "APPROVED" else "REJECT"
     record(
         db,
@@ -37,23 +42,23 @@ def _decide(db: Session, staff: Staff, visit: VisitRequest, status: str, reason:
     )
 
 
-def _assert_can_check_in(db: Session, visit: VisitRequest, escort_staff_id: int) -> None:
+def _assert_can_check_in(db: Session, visit: VisitRequest, seksi_staff_id: int) -> None:
     if not (visit.start_date <= clock.today() <= visit.end_date):
         raise HTTPException(409, "outside_dates")
     if open_attendance(db, visit.id):
         raise HTTPException(409, "already_inside")
-    escort = db.get(EscortStaff, escort_staff_id)
+    escort = db.get(SeksiStaff, seksi_staff_id)
     if escort is None or not escort.active:
         raise HTTPException(422, "invalid_reference")
 
 
-def _check_in(db: Session, staff: Staff, visit: VisitRequest, escort_staff_id: int) -> None:
+def _check_in(db: Session, staff: Staff, visit: VisitRequest, seksi_staff_id: int) -> None:
     db.add(
         Attendance(
             visit_request_id=visit.id,
             checked_in_at=clock.now(),
-            checked_in_by=staff.id,
-            escort_staff_id=escort_staff_id,
+            checked_in_by_user_id=staff.id,
+            seksi_staff_id=seksi_staff_id,
         )
     )
     try:
@@ -83,22 +88,22 @@ def reject(db: Session, staff: Staff, visit_id: int, reason: str) -> VisitReques
     return visit
 
 
-def check_in(db: Session, staff: Staff, visit_id: int, escort_staff_id: int) -> VisitRequest:
+def check_in(db: Session, staff: Staff, visit_id: int, seksi_staff_id: int) -> VisitRequest:
     visit = lock_visit(db, visit_id)
     if visit.status != "APPROVED":
         raise HTTPException(409, "not_approved")
-    _assert_can_check_in(db, visit, escort_staff_id)
-    _check_in(db, staff, visit, escort_staff_id)
+    _assert_can_check_in(db, visit, seksi_staff_id)
+    _check_in(db, staff, visit, seksi_staff_id)
     return visit
 
 
-def approve_and_check_in(db: Session, staff: Staff, visit_id: int, escort_staff_id: int) -> VisitRequest:
+def approve_and_check_in(db: Session, staff: Staff, visit_id: int, seksi_staff_id: int) -> VisitRequest:
     visit = lock_visit(db, visit_id)
     if visit.status != "PENDING":
         raise HTTPException(409, "invalid_status")
-    _assert_can_check_in(db, visit, escort_staff_id)  # before approving, so a failed check-in changes nothing
+    _assert_can_check_in(db, visit, seksi_staff_id)  # before approving, so a failed check-in changes nothing
     _decide(db, staff, visit, "APPROVED")
-    _check_in(db, staff, visit, escort_staff_id)
+    _check_in(db, staff, visit, seksi_staff_id)
     return visit
 
 
@@ -109,7 +114,7 @@ def check_out(db: Session, staff: Staff, attendance_id: int) -> VisitRequest:
     if attendance.checked_out_at is not None:
         raise HTTPException(409, "already_checked_out")
     # Allowed even when the visit's dates have passed: overnight data-center work is normal.
-    attendance.checked_out_at, attendance.checked_out_by = clock.now(), staff.id
+    attendance.checked_out_at, attendance.checked_out_by_user_id = clock.now(), staff.id
     visit = db.get_one(VisitRequest, attendance.visit_request_id)
     record(
         db,

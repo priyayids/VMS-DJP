@@ -9,7 +9,7 @@ from PIL import Image
 
 from app.audit.models import AuditEvent
 from app.core import clock
-from app.masters.models import EscortStaff, Floor, VisitPurpose
+from app.masters.models import Floor, SeksiStaff, VisitPurpose
 from app.visitors.models import VisitorDocument
 from app.visits.models import VisitRequest
 from tests.conftest import auth_header, make_user, make_visitor, type_id, with_type_id
@@ -30,7 +30,7 @@ def jpeg(colour=(200, 30, 30), size=(640, 400)) -> str:
 
 @pytest.fixture
 def refs(db):
-    p, f, s = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2"), EscortStaff(name="Andika")
+    p, f, s = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2"), SeksiStaff(name="Andika")
     db.add_all([p, f, s])
     db.flush()
     return {"purpose_id": p.id, "floor_id": f.id, "seksi_staff_id": s.id}
@@ -61,13 +61,13 @@ def test_employee_registers_a_guest_pending_with_uploaded_documents(client, db, 
     assert r.status_code == 201
     visit = db.get(VisitRequest, r.json()["id"])
     assert visit.ticket_code == r.json()["ticket_code"]
-    assert (visit.status, visit.entry_mode, visit.registered_by, visit.kiosk_id) == (
+    assert (visit.status, visit.entry_mode, visit.registered_by_user_id, visit.kiosk_id) == (
         "PENDING",
         "STAFF",
         employee.id,
         None,
     )
-    docs = {d.kind: d for d in db.query(VisitorDocument).filter_by(visit_request_id=visit.id)}
+    docs = {d.document_type: d for d in db.query(VisitorDocument).filter_by(visit_request_id=visit.id)}
     assert set(docs) == {"ID_CARD", "FACE_PHOTO"} and docs["ID_CARD"].source == "UPLOAD"
     e = db.query(AuditEvent).filter_by(action="REGISTER", entity_id=visit.id).one()
     assert e.actor_user_id == employee.id  # who registered the guest

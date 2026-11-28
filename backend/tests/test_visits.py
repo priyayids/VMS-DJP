@@ -4,7 +4,7 @@ import pytest
 
 from app.audit.models import AuditEvent
 from app.core import clock
-from app.masters.models import EscortStaff
+from app.masters.models import SeksiStaff
 from app.visits.models import Attendance, VisitDevice
 from tests.conftest import auth_header, make_user, make_visit
 
@@ -23,7 +23,7 @@ def at(monkeypatch, iso: str):
 
 @pytest.fixture
 def escort(db):
-    s = EscortStaff(name="Andika")
+    s = SeksiStaff(name="Andika")
     db.add(s)
     db.flush()
     return s.id
@@ -116,7 +116,7 @@ def test_checkout_twice_409(client, db, pkl, escort):
 
 def test_checkin_requires_active_escort(client, db, pkl, escort):
     v = make_visit(db, start_date=TODAY, status="APPROVED")
-    db.get(EscortStaff, escort).active = False
+    db.get(SeksiStaff, escort).active = False
     db.flush()
     r = post(client, pkl, f"/visits/{v.id}/checkin", escort_staff_id=escort)
     assert (r.status_code, r.json()["detail"]) == (422, "invalid_reference")
@@ -169,7 +169,7 @@ def test_list_rows_count_devices(client, db, pkl):
     with_devices, plain = make_visit(db, start_date=TODAY), make_visit(db, start_date=TODAY)
     db.add_all(
         [
-            VisitDevice(visit_request_id=with_devices.id, type=t, brand="Dell", purpose="Konfigurasi")
+            VisitDevice(visit_request_id=with_devices.id, device_type=t, device_brand="Dell", purpose="Konfigurasi")
             for t in ("Laptop", "Switch")
         ]
     )

@@ -6,7 +6,7 @@ from app.audit.models import AuditEvent
 from app.legacy.importer import import_all
 from app.legacy.models import LegacyAttendanceArchive
 from app.legacy.report import Report
-from app.masters.models import EscortStaff, VisitPurpose
+from app.masters.models import SeksiStaff, VisitPurpose
 from app.users.models import AppUser
 from app.visitors.models import Visitor
 from app.visits.models import Attendance, VisitDevice, VisitRequest
@@ -34,10 +34,10 @@ def test_merged_visitor_keeps_visits(db, imported):
 def test_visit_fields_and_devices(db, imported):
     v = visit(db, 1)
     assert (v.status, v.start_date, v.end_date) == ("APPROVED", date(2026, 10, 20), date(2026, 10, 20))
-    assert v.escort_staff_id == db.query(EscortStaff).filter_by(legacy_id=21).one().id
-    assert [(d.type, d.brand, d.purpose) for d in db.query(VisitDevice).filter_by(visit_request_id=v.id)] == [
-        ("Laptop", "Dell", "Konfigurasi")
-    ]
+    assert v.legacy_escort_staff_id == db.query(SeksiStaff).filter_by(legacy_id=21).one().id
+    assert [
+        (d.device_type, d.device_brand, d.purpose) for d in db.query(VisitDevice).filter_by(visit_request_id=v.id)
+    ] == [("Laptop", "Dell", "Konfigurasi")]
     assert visit(db, 2).purpose_id == db.query(VisitPurpose).filter_by(legacy_id=22).one().id  # numeric ref "22"
     assert visit(db, 3).status == "PENDING"
 
@@ -53,9 +53,9 @@ def test_visit_dates_repaired(db, imported):
 def test_seksi_name_matched_and_unmatched(db, imported):
     pkl1 = db.query(AppUser).filter_by(username="pkl1").one()
     pkl2 = db.query(AppUser).filter_by(username="pkl2").one()
-    assert visit(db, 1).seksi_pkl_user_id == pkl1.id  # "M Yusuf Arief"
-    assert visit(db, 3).seksi_pkl_user_id == pkl2.id  # apostrophe vs backtick
-    assert visit(db, 2).seksi_pkl_user_id is None
+    assert visit(db, 1).legacy_seksi_user_id == pkl1.id  # "M Yusuf Arief"
+    assert visit(db, 3).legacy_seksi_user_id == pkl2.id  # apostrophe vs backtick
+    assert visit(db, 2).legacy_seksi_user_id is None
     assert ("tbl_visit_request", 2, "note", "seksi_unmatched") in imported.rows
 
 
@@ -65,8 +65,8 @@ def test_attendance_wib_and_repairs(db, imported):
     c8 = db.query(Attendance).filter_by(legacy_id=8).one()
     assert c8.checked_out_at == c8.checked_in_at  # out before in: closed at check-in, never left "inside"
     assert (
-        db.query(Attendance).filter_by(legacy_id=2).one().escort_staff_id
-        == db.query(EscortStaff).filter_by(legacy_id=22).one().id
+        db.query(Attendance).filter_by(legacy_id=2).one().seksi_staff_id
+        == db.query(SeksiStaff).filter_by(legacy_id=22).one().id
     )
     c = imported.counts["tbl_visitor_check"]
     assert (c["in"], c["imported"], c["archived"]) == (10, 4, 6)

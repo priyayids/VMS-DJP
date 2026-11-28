@@ -2,7 +2,7 @@ import pytest
 
 from app.legacy.importer import import_all
 from app.legacy.report import Report
-from app.masters.models import EscortStaff, Floor, VisitPurpose
+from app.masters.models import Floor, SeksiStaff, VisitPurpose
 from app.rbac.models import Role
 from app.users.models import AppUser
 from app.visitors.models import Company, Visitor
@@ -31,7 +31,7 @@ def test_unknown_usergroup_rejected(db, imported):
 def test_masters_imported_once(db, imported):
     assert db.query(Floor).filter(Floor.legacy_id.isnot(None)).count() == 2
     assert db.query(VisitPurpose).filter_by(legacy_id=22).one().name == "Lainnya"
-    assert db.query(EscortStaff).filter_by(legacy_id=21).one().name == "Staf Satu"
+    assert db.query(SeksiStaff).filter_by(legacy_id=21).one().name == "Staf Satu"
 
 
 def test_duplicate_visitors_merged_and_counted(db, imported):
