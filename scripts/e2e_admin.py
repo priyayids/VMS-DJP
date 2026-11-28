@@ -13,7 +13,6 @@ import json
 import os
 import re
 import secrets
-import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -32,7 +31,7 @@ SHOTS = os.environ.get("E2E_SHOTS", tempfile.gettempdir())
 os.environ.setdefault("VMS_JWT_SECRET", secrets.token_hex(32))
 os.environ["VMS_MEDIA_DIR"] = MEDIA  # pending ID images written here must be the ones the API reads
 
-from e2e_smoke import step, wait_http  # noqa: E402
+from e2e_smoke import launch, start, step, stop, wait_http  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 from sqlalchemy import create_engine, select  # noqa: E402
@@ -40,7 +39,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.cli import create_kiosk, create_user, seed_defaults  # noqa: E402
 from app.kiosk.models import KioskDevice  # noqa: E402
-from app.masters.models import EscortStaff, Floor, VisitPurpose  # noqa: E402
+from app.masters.models import Floor, SeksiStaff, VisitPurpose  # noqa: E402
 from app.visitors.models import Visitor, id_type_id  # noqa: E402
 from tests.conftest import make_pending, migrate, recreate_database  # noqa: E402
 
@@ -73,7 +72,7 @@ def setup_db() -> None:
         create_user(db, "admin", "Admin E2E", "SUPER_ADMIN", PW)
         pkl = create_user(db, "pkl", "Dewi Contoh", "SEKSI_PKL", PW)
         create_user(db, "satpam", "Joko Contoh", "SECURITY", PW)
-        p, f, e = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), EscortStaff(name="Andika Contoh")
+        p, f, e = VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), SeksiStaff(name="Andika Contoh")
         db.add_all([p, f, e])
         # Imported from the old system with an 18-digit "KTP" number: the review case.
         ktp = id_type_id(db, "KTP")
@@ -585,6 +584,7 @@ def access_status(path: str, headers: dict) -> int:
     except urllib.error.HTTPError as e:
         return e.code
 
+
 def api_keys_flow(page: Page) -> None:
     print("access keys:")
     page.keyboard.press("Escape")  # the previous flow leaves a visit detail open
@@ -622,6 +622,7 @@ def api_keys_flow(page: Page) -> None:
     assert access_status("/api/integration/v1/options", {"X-Api-Key": secret}) == 401
     step("API key: create (shown once, works), delete → gone and refused at once")
 
+
 def main() -> int:
     setup_db()
     env = {
@@ -630,18 +631,13 @@ def main() -> int:
         "VMS_MIGRATION_DATABASE_URL": f"postgresql+psycopg://vms:vms@127.0.0.1:55432/{DB}",
     }
     procs = [
-        subprocess.Popen(
+        start(
             [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", "8000"],
-            cwd=ROOT / "backend",
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            ROOT / "backend",
+            env,
         ),
-        subprocess.Popen(
-            ["npm", "run", "preview", "--", "--port", "4173", "--strictPort", "--host", "127.0.0.1"],
-            cwd=ROOT / "frontend",
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        start(
+            ["npm", "run", "preview", "--", "--port", "4173", "--strictPort", "--host", "127.0.0.1"], ROOT / "frontend"
         ),
     ]
     try:
@@ -652,7 +648,7 @@ def main() -> int:
         register("rudi", "Rudi Contoh")
         register("tono", "Tono Contoh")
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(args=["--no-sandbox"])
+            browser = launch(pw, ["--no-sandbox"])
             context = browser.new_context(
                 viewport={"width": 1440, "height": 900}, timezone_id="Asia/Jakarta", accept_downloads=True
             )
@@ -675,13 +671,7 @@ def main() -> int:
         print("E2E ADMIN PASSED")
         return 0
     finally:
-        for p in procs:
-            p.terminate()
-        for p in procs:
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:  # an open live-update stream can hold uvicorn's graceful shutdown
-                p.kill()
+        stop(procs)
 
 
 if __name__ == "__main__":

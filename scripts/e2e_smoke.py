@@ -4,9 +4,11 @@ session. Uses its own database (vms_e2e) with synthetic data only.
     cd backend && uv run --with playwright python ../scripts/e2e_smoke.py
 """
 
+import contextlib
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,7 +25,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.cli import create_kiosk, create_user, seed_defaults  # noqa: E402
-from app.masters.models import DeviceBrand, DeviceType, EscortStaff, Floor, VisitPurpose  # noqa: E402
+from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose  # noqa: E402
 from app.visitors.models import Visitor, id_type_id  # noqa: E402
 from tests.conftest import migrate, recreate_database  # noqa: E402
 
@@ -51,7 +53,7 @@ def setup_db() -> str:
         seed_defaults(db)
         create_user(db, "admin", "Admin E2E", "SUPER_ADMIN", PASSWORD)
         create_user(db, "pkl", "Dewi Contoh", "SEKSI_PKL", PASSWORD)
-        db.add_all([VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), EscortStaff(name="Andika Contoh")])
+        db.add_all([VisitPurpose(name="Monitoring"), Floor(name="Lantai 2 - DC DJP"), SeksiStaff(name="Andika Contoh")])
         db.add_all([DeviceType(name="Laptop"), DeviceBrand(name="Dell")])
         # the pendamping is picked from visitor data on the kiosk
         ktp = id_type_id(db, "KTP")
@@ -66,36 +68,68 @@ def step(msg: str) -> None:
     print(f"  ✓ {msg}", flush=True)
 
 
+def start(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
+    """A child in its own process group, so stop() also ends what it spawns (npm leaves vite preview behind)."""
+    return subprocess.Popen(
+        cmd, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+    )
+
+
+def stop(procs: list[subprocess.Popen]) -> None:
+    for p in procs:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGTERM)
+    for p in procs:
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # an open live-update stream can hold uvicorn's graceful shutdown
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+
+
+def launch(pw, args: list[str]):
+    """Playwright's own Chromium, or the installed Chrome when that is not downloaded (e.g. running as root)."""
+    try:
+        return pw.chromium.launch(args=args)
+    except Exception:
+        return pw.chromium.launch(channel="chrome", args=args)
+
+
 def main() -> int:
     kiosk_token = setup_db()
     media = tempfile.mkdtemp(prefix="vms-e2e-media-")
-    env = {**os.environ, "VMS_DATABASE_URL": "postgresql+psycopg://vms_app:vms_app@127.0.0.1:55432/vms_e2e",
-           "VMS_MIGRATION_DATABASE_URL": "postgresql+psycopg://vms:vms@127.0.0.1:55432/vms_e2e", "VMS_MEDIA_DIR": media}
+    env = {
+        **os.environ,
+        "VMS_DATABASE_URL": "postgresql+psycopg://vms_app:vms_app@127.0.0.1:55432/vms_e2e",
+        "VMS_MIGRATION_DATABASE_URL": "postgresql+psycopg://vms:vms@127.0.0.1:55432/vms_e2e",
+        "VMS_MEDIA_DIR": media,
+    }
     procs = [
-        subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", "8000"],
-                         cwd=ROOT / "backend", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-        subprocess.Popen([str(ROOT / "agent/.venv/bin/python"), str(ROOT / "scripts/fake_agent.py"), UI], cwd=ROOT / "agent",
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
-        subprocess.Popen(["npm", "run", "preview", "--", "--port", "4173", "--strictPort", "--host", "127.0.0.1"],
-                         cwd=ROOT / "frontend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+        start(
+            [sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory", "--port", "8000"],
+            ROOT / "backend",
+            env,
+        ),
+        start([str(ROOT / "agent/.venv/bin/python"), str(ROOT / "scripts/fake_agent.py"), UI], ROOT / "agent"),
+        start(
+            ["npm", "run", "preview", "--", "--port", "4173", "--strictPort", "--host", "127.0.0.1"], ROOT / "frontend"
+        ),
     ]
     try:
         wait_http("http://127.0.0.1:8000/api/version")
         wait_http("http://127.0.0.1:8765/status")
         wait_http(UI)
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(args=["--no-sandbox", "--use-fake-ui-for-media-stream",
-                                               "--use-fake-device-for-media-stream"])
+            browser = launch(
+                pw, ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]
+            )
             ticket = kiosk_flow(browser, kiosk_token)
             admin_flow(browser, ticket)
             browser.close()
         print("E2E SMOKE PASSED")
         return 0
     finally:
-        for p in procs:
-            p.terminate()
-        for p in procs:
-            p.wait(timeout=10)
+        stop(procs)
 
 
 def kiosk_flow(browser, token: str) -> str:
