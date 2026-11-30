@@ -8,6 +8,10 @@ os.environ.setdefault("VMS_JWT_SECRET", "x" * 32)
 os.environ["VMS_DATABASE_URL"] = f"{APP}/{TEST_DB}"
 os.environ["VMS_MIGRATION_DATABASE_URL"] = f"{OWNER}/{TEST_DB}"
 
+from app.core.config import Settings  # noqa: E402
+
+Settings.model_config["env_file"] = None  # a developer's backend/.env must not change what the suite tests
+
 from datetime import date  # noqa: E402
 
 import pytest  # noqa: E402
