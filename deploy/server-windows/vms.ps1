@@ -15,7 +15,7 @@
   live       Follow the API log as readable lines (local time, status, path, duration, request ID).
   errors     Follow only API errors (server errors and failed requests with status 5xx).
   save-logs  Save the last hours of all logs to logs\export\ for a ticket: .\vms.ps1 save-logs 24
-  building-setup  Set the Kartu Visitor connection (building-floor VMS database) in .env, restart, test it.
+  building-setup  Set the Kartu Visitor connection in .env (then the admin page is read only), restart, test.
   check-building  Test that connection and list the values it sees (areas, instansi, badge numbers).
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the daily task) it only runs when this month has no monthly backup yet.
@@ -154,6 +154,7 @@ function New-EnvFile {
         VMS_SITE_ADDRESS = $site
         VMS_DEFAULT_SNI = $sni
         VMS_JWT_SECRET = New-Secret
+        VMS_SETTINGS_KEY = New-Secret
         POSTGRES_PASSWORD = New-Secret
         VMS_APP_DB_PASSWORD = New-Secret
         BACKUP_DIR = $backup
@@ -263,6 +264,9 @@ function Install {
         if ($LASTEXITCODE -eq 0) { Fail 'A database volume (djp-vms_pgdata) exists but .env is missing. Put the old .env back (its passwords match the database), then run install again.' }
         New-EnvFile
     }
+
+    # Older .env files predate the key that encrypts the Kartu Visitor page's passwords
+    if (-not (EnvValue 'VMS_SETTINGS_KEY')) { Set-EnvValue 'VMS_SETTINGS_KEY' (New-Secret); Say 'Added VMS_SETTINGS_KEY to .env' }
 
     # The images are tagged with this release: a re-install for a new release must use the new tag.
     $version = (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)

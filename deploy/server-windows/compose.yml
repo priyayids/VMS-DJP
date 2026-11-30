@@ -3,11 +3,13 @@ name: djp-vms
 
 x-api-env: &api-env
   VMS_JWT_SECRET: ${VMS_JWT_SECRET:?set VMS_JWT_SECRET in .env}
+  VMS_SETTINGS_KEY: ${VMS_SETTINGS_KEY:-}  # encrypts passwords saved on the Kartu Visitor admin page
   VMS_DATABASE_URL: postgresql+psycopg://vms_app:${VMS_APP_DB_PASSWORD}@db:5432/vms
   VMS_MIGRATION_DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD}@db:5432/vms
   VMS_TIMEZONE: Asia/Jakarta
   TZ: Asia/Jakarta  # local timestamps in logs and report folder names
-  # Kartu Visitor (building-floor VMS, read only): empty URL keeps it off. See docs/building-db.md.
+  # Kartu Visitor (building-floor VMS, read only). Set here, it wins and the admin page is read only; empty, the
+  # admin page (Pengguna & Role > Kartu Visitor) sets it. See docs/building-db.md.
   VMS_BUILDING_DB_URL: ${VMS_BUILDING_DB_URL:-}
   VMS_BUILDING_AREA_ID: ${VMS_BUILDING_AREA_ID:-}
   VMS_BUILDING_INSTANSI_ID: ${VMS_BUILDING_INSTANSI_ID:-}
