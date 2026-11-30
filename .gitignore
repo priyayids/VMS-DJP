@@ -30,6 +30,8 @@ deploy/server-windows/.env
 deploy/server-windows/legacy/
 deploy/server-windows/logs/
 deploy/server-windows/reports/
+deploy/server-windows/building-keys/
+deploy/server-windows/building-share/
 deploy/server-windows/vms-root.crt
 # offline bundle payload (deploy/offline/build-bundle.sh writes it under dist/)
 deploy/server-windows/images/

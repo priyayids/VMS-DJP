@@ -526,6 +526,56 @@ function Test-Building {
     if ($LASTEXITCODE -eq 0) { Say 'Kartu Visitor connection OK' } else { Warn 'Kartu Visitor connection has a problem (see FAIL above)' }
 }
 
+function Ask-EnvValues([object[]]$keys) {
+    foreach ($k in $keys) {
+        $v = Read-Host "$($k[1]) [$(EnvValue $k[0])]  (type - to clear)"
+        if ($v -eq '-') { Set-EnvValue $k[0] '' } elseif ($v) { Set-EnvValue $k[0] $v.Trim() }
+    }
+}
+
+# How their stored image paths become files. Only the chosen method's values are asked; run building-setup again
+# to fill another one: check-building tries every method that has its values and says which one works.
+function Set-BuildingImages {
+    New-Item -ItemType Directory -Force building-keys, building-share | Out-Null  # mounted into the API container
+    Lock-Path building-keys  # may hold the SFTP private key
+    Write-Host 'Images: http = their web server serves /media/...; file = a shared folder; inline = the database'
+    Write-Host 'column holds the image itself; sftp = SSH file access to their server.'
+    $mode = ''
+    while ($mode -notin 'http', 'file', 'inline', 'sftp') {
+        $mode = Read-Host "Image method: http, file, inline or sftp [$(EnvValue 'VMS_BUILDING_MEDIA_MODE' 'http')]"
+        if (-not $mode) { $mode = EnvValue 'VMS_BUILDING_MEDIA_MODE' 'http' }
+        $mode = $mode.Trim().ToLower()
+    }
+    Set-EnvValue 'VMS_BUILDING_MEDIA_MODE' $mode
+    switch ($mode) {
+        'http' { Ask-EnvValues @(, @('VMS_BUILDING_MEDIA_URL', 'Image base URL, e.g. http://10.0.0.20')) }
+        'file' {
+            # shortcut: Docker Desktop may not mount a \\server\share path; copy or sync to a local folder if it fails
+            Ask-EnvValues @(, @('BUILDING_SHARE', 'Folder on this server that holds their "media" folder, e.g. D:\BuildingMedia'))
+        }
+        'sftp' {
+            Ask-EnvValues @(
+                @('VMS_BUILDING_SFTP_HOST', 'SFTP host (empty = the database host)'),
+                @('VMS_BUILDING_SFTP_PORT', 'SFTP port'),
+                @('VMS_BUILDING_SFTP_USER', 'SFTP user (read-only account)'),
+                @('VMS_BUILDING_SFTP_DIR', 'Folder on their server that holds their "media" folder, e.g. /var/www/app'))
+            $pw = Read-Host 'SFTP password, or the key passphrase (Enter keeps the current one)' -AsSecureString
+            $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($pw))
+            if ($plain -match "'") { Warn "A password with ' cannot be stored in .env: not changed" }
+            elseif ($plain) { Set-EnvValue 'VMS_BUILDING_SFTP_PASSWORD' "'$plain'" }  # quoted: compose leaves $ alone
+            $cur = EnvValue 'VMS_BUILDING_SFTP_KEY_PATH'
+            $key = Read-Host "Private key file (OpenSSH format; empty = password login) [$cur]  (type - to clear)"
+            if ($key -eq '-') { Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' '' }
+            elseif ($key) {
+                if (-not (Test-Path $key -PathType Leaf)) { Fail "No such file: $key" }
+                Copy-Item $key building-keys\building_sftp_key -Force
+                Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' '/building-keys/building_sftp_key'
+            }
+            Ask-EnvValues @(, @('VMS_BUILDING_SFTP_HOST_KEY', 'Server key to pin, SHA256:... (check-building shows it; empty = not pinned)'))
+        }
+    }
+}
+
 # The vendor gives host, database, a SELECT-only account and the image URL; check-building then lists the area and
 # instansi codes seen today, so the filters can be set from real values (docs/building-db.md).
 function Set-Building {
@@ -548,14 +598,11 @@ function Set-Building {
         if (-not $plain) { $plain = [uri]::UnescapeDataString($m.Groups[2].Value) }
         $enc = [uri]::EscapeDataString($plain)  # @ : / in a password would break the URL
         Set-EnvValue 'VMS_BUILDING_DB_URL' "mysql+pymysql://${user}:${enc}@${dbHost}:${port}/${db}?charset=latin1"
-        foreach ($k in @(
-                @('VMS_BUILDING_AREA_ID', 'Area id of the DJP section (visitor_areaID; empty = no filter)'),
-                @('VMS_BUILDING_INSTANSI_ID', 'Instansi id of DJP (visitor_instancID; empty = no filter)'),
-                @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. T-'),
-                @('VMS_BUILDING_MEDIA_URL', 'Image base URL, e.g. http://10.0.0.20 (empty = kiosk photographs the card)'))) {
-            $v = Read-Host "$($k[1]) [$(EnvValue $k[0])]  (type - to clear)"
-            if ($v -eq '-') { Set-EnvValue $k[0] '' } elseif ($v) { Set-EnvValue $k[0] $v.Trim() }
-        }
+        Ask-EnvValues @(
+            @('VMS_BUILDING_AREA_ID', 'Area id of the DJP section (visitor_areaID; empty = no filter)'),
+            @('VMS_BUILDING_INSTANSI_ID', 'Instansi id of DJP (visitor_instancID; empty = no filter)'),
+            @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. T-'))
+        Set-BuildingImages
     }
     Log 'building settings changed'  # .env keeps its access limits: Set-Content rewrites the file in place
     Say 'Restarting the API with the new settings'

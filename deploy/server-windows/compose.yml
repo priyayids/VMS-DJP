@@ -13,6 +13,15 @@ x-api-env: &api-env
   VMS_BUILDING_INSTANSI_ID: ${VMS_BUILDING_INSTANSI_ID:-}
   VMS_BUILDING_BADGE_PREFIX: ${VMS_BUILDING_BADGE_PREFIX:-T-}
   VMS_BUILDING_MEDIA_URL: ${VMS_BUILDING_MEDIA_URL:-}
+  VMS_BUILDING_MEDIA_MODE: ${VMS_BUILDING_MEDIA_MODE:-http}
+  VMS_BUILDING_MEDIA_DIR: /building-media  # file mode: BUILDING_SHARE, mounted below
+  VMS_BUILDING_SFTP_HOST: ${VMS_BUILDING_SFTP_HOST:-}
+  VMS_BUILDING_SFTP_PORT: ${VMS_BUILDING_SFTP_PORT:-22}
+  VMS_BUILDING_SFTP_USER: ${VMS_BUILDING_SFTP_USER:-}
+  VMS_BUILDING_SFTP_PASSWORD: ${VMS_BUILDING_SFTP_PASSWORD:-}
+  VMS_BUILDING_SFTP_KEY_PATH: ${VMS_BUILDING_SFTP_KEY_PATH:-}  # /building-keys/<file>: building-keys\ below
+  VMS_BUILDING_SFTP_DIR: ${VMS_BUILDING_SFTP_DIR:-/}
+  VMS_BUILDING_SFTP_HOST_KEY: ${VMS_BUILDING_SFTP_HOST_KEY:-}
   VMS_BACKUP_DIR: /backups  # listed (read only) in the maintenance report; docs/operations.md
 
 # Container logs (JSON lines from the API) rotate at 10 MB x 10 files per service. They are for troubleshooting;
@@ -58,6 +67,8 @@ services:
     volumes:
       - media:/data/media
       - ${BACKUP_DIR:-C:/VMS-Backups}:/backups:ro
+      - ${BUILDING_SHARE:-./building-share}:/building-media:ro  # Kartu Visitor images, file mode
+      - ./building-keys:/building-keys:ro  # Kartu Visitor SFTP private key, sftp mode
     healthcheck:   # lets `up --wait` (vms.ps1 start/install/restore) return only once the API answers
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/version', timeout=3)"]
       interval: 5s
