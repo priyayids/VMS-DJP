@@ -434,6 +434,7 @@ select.a-input.sm { width: auto; min-width: 200px; }
 .a-upload { display: flex; align-items: center; gap: 14px; min-height: 84px; padding: 10px; border: 1px dashed var(--gray-300); border-radius: 10px; }
 .a-upload img { width: 120px; height: 76px; object-fit: cover; border-radius: 6px; border: 1px solid var(--gray-100); }
 .a-upload .a-muted { flex: 1; }
+.a-upload.grow { flex: 1; min-height: 44px; padding: 6px 6px 6px 12px; }
 .a-upload img + input + .a-btn { margin-left: auto; }
 .a-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .a-device-row { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 10px; align-items: center; }

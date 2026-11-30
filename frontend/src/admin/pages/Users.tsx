@@ -5,6 +5,7 @@ import { errorMessage } from "../../api/errors";
 import type { RoleOut, UserRow } from "../../api/types";
 import { useAuth } from "../AdminApp";
 import { ApiKeysTab } from "./ApiKeys";
+import { BuildingTab } from "./Building";
 import { useLoad } from "../useLoad";
 import { EntityCell, TextCell } from "../cells";
 import { humanize, roleLabel } from "../labels";
@@ -24,7 +25,7 @@ export const PERMISSION_LABEL: Record<string, string> = {
   "audit.view": "Melihat log aktivitas",
 };
 
-type Tab = "users" | "roles" | "keys";
+type Tab = "users" | "roles" | "keys" | "building";
 
 export function UsersPage() {
   const { can } = useAuth();
@@ -34,12 +35,14 @@ export function UsersPage() {
     ...(can("user.manage") ? [{ id: "users" as Tab, label: "Pengguna" }] : []),
     ...(can("role.manage") ? [{ id: "roles" as Tab, label: "Role & Permission" }] : []),
     ...(can("user.manage") ? [{ id: "keys" as Tab, label: "Access Keys" }] : []),
+    ...(can("user.manage") ? [{ id: "building" as Tab, label: "Kartu Visitor" }] : []),
   ];
   return (
     <>
-      <PageHeader title="Pengguna & Role" sub="Kelola akun petugas, hak akses, kiosk token, dan API key." />
+      <PageHeader title="Pengguna & Role" sub="Kelola akun petugas, hak akses, kiosk token, API key, dan koneksi Kartu Visitor." />
       {items.length > 1 && <div className="a-toolbar plain"><Tabs<Tab> value={tab} onChange={setTab} items={items} /></div>}
-      {tab === "users" ? <UsersTab roles={roles ?? []} /> : tab === "keys" ? <ApiKeysTab /> : <RolesTab roles={roles ?? []} onChanged={reloadRoles} />}
+      {tab === "users" ? <UsersTab roles={roles ?? []} /> : tab === "keys" ? <ApiKeysTab /> : tab === "building" ? <BuildingTab />
+        : <RolesTab roles={roles ?? []} onChanged={reloadRoles} />}
     </>
   );
 }

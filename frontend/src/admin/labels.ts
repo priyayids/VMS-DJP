@@ -38,6 +38,7 @@ const ACTIVITY: Record<string, Activity> = {
   API_KEY_CREATE: { label: "Membuat API key", icon: KeyRound, sensitivity: "sensitive" },
   API_KEY_UPDATE: { label: "Mengubah API key", icon: KeyRound, sensitivity: "normal" },
   API_KEY_DELETE: { label: "Menghapus API key", icon: Trash2, sensitivity: "sensitive" },
+  BUILDING_SETTINGS_UPDATE: { label: "Mengubah pengaturan Kartu Visitor", icon: KeyRound, sensitivity: "sensitive" },
 };
 export const ACTIVITY_CODES = Object.keys(ACTIVITY);
 export const activity = (code: string): Activity =>

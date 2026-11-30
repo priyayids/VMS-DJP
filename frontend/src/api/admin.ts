@@ -92,6 +92,30 @@ export const createApiKey = (body: ApiKeyBody) => request<ApiKey & { key: string
 export const updateApiKey = (id: number, body: ApiKeyBody) => request<ApiKey>("PUT", `/api-keys/${id}`, body);
 export const deleteApiKey = (id: number) => request<void>("DELETE", `/api-keys/${id}`);
 
+// Pengguna & Role → Kartu Visitor (permission user.manage): the building-floor VMS connection. Read only while the
+// server's .env sets it. Secrets are write-only: null keeps the stored one, "" removes it.
+export interface BuildingValues {
+  db_host: string | null; db_port: number | null; db_name: string | null; db_user: string | null;
+  area_code: string | null; instansi_code: string | null; badge_prefix: string | null;
+  media_mode: "http" | "file" | "inline" | "sftp" | null; media_url: string | null; media_dir: string | null;
+  sftp_host: string | null; sftp_port: number | null; sftp_user: string | null; sftp_dir: string | null;
+  sftp_host_key: string | null;
+}
+export type BuildingSecret = "db_password" | "sftp_password" | "sftp_key";
+export interface BuildingSettings {
+  source: "env" | "page";
+  can_encrypt: boolean;
+  values: BuildingValues;
+  secrets: Record<BuildingSecret, "set" | "unreadable" | "empty">;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+export interface BuildingStep { passed: boolean | null; what: string; detail: string }
+export const buildingSettings = () => request<BuildingSettings>("GET", "/building-settings");
+export const saveBuildingSettings = (body: BuildingValues & Partial<Record<BuildingSecret, string | null>>) =>
+  request<BuildingSettings>("PUT", "/building-settings", body);
+export const testBuildingSettings = () => request<BuildingStep[]>("POST", "/building-settings/test");
+
 // Pengguna & Role → Access Keys: kiosk tokens (permission user.manage).
 export interface KioskDevice { id: number; name: string; last_seen_at: string | null; created_at: string }
 export const kioskDevices = () => request<KioskDevice[]>("GET", "/kiosk-devices");

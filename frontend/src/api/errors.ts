@@ -31,6 +31,11 @@ const MESSAGES: Record<string, string> = {
   image_too_large: "Gambar terlalu besar.",
   too_many_attempts: "Terlalu banyak percobaan masuk yang gagal. Coba lagi dalam 15 menit.",
   rate_limited: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+  env_controlled: "Pengaturan ini diatur di file .env server, tidak dapat diubah di sini.",
+  settings_key_missing: "Kata sandi tidak dapat disimpan: VMS_SETTINGS_KEY belum diatur di .env server.",
+  db_user_required: "Isi pengguna database bila host diisi.",
+  invalid_sftp_key: "File kunci SFTP tidak dikenali, atau passphrase salah.",
+  sftp_key_needs_passphrase: "Kunci SFTP ini terkunci: isi passphrase-nya di kolom kata sandi SFTP.",
 };
 
 export function errorMessage(e: unknown): string {
