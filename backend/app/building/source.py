@@ -2,13 +2,19 @@
 SELECT-only (the real guarantee), every session is set READ ONLY, and this module holds the only query.
 Their schema and our mock: deploy/dev/building-db/."""
 
+import base64
+import posixpath
 import re
+import socket
 import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
+import paramiko
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
 
 from app.core.config import get_settings
 
@@ -68,18 +74,114 @@ def active_visit(number: str, today: date) -> BuildingVisit | None:
     return BuildingVisit(*(str(v or "").strip() for v in row))
 
 
-def fetch_image(path: str) -> bytes | None:
-    """The file behind one of their stored image paths, from VMS_BUILDING_MEDIA_URL; None when it cannot be had.
-    Only a plain path is accepted, so a value in their database cannot point us at another host."""
+MEDIA_MODES = ("http", "file", "inline", "sftp")  # VMS_BUILDING_MEDIA_MODE
+
+
+def fetch_image(value: str, mode: str | None = None) -> bytes | None:
+    """The image behind one of their stored image values, by VMS_BUILDING_MEDIA_MODE (or `mode`); None when it
+    cannot be had. Path modes accept only a plain relative path, so a value in their database cannot point us at
+    another host or outside the media folder."""
+    mode = mode or get_settings().building_media_mode
+    try:
+        if mode == "inline":
+            data = _inline(value)
+        elif not _MEDIA_PATH.fullmatch(value) or ".." in value:
+            return None
+        else:
+            data = {"http": _http, "file": _file, "sftp": _sftp}[mode](value.lstrip("/"))
+    except (OSError, ValueError, paramiko.SSHException):  # unreachable, missing, refused, timeouts, bad data
+        return None
+    return data if data is not None and len(data) <= MAX_IMAGE_BYTES else None
+
+
+def _http(path: str) -> bytes | None:
     base = get_settings().building_media_url
-    if not base or not _MEDIA_PATH.fullmatch(path) or ".." in path:
+    if not base:
+        return None
+    # URLError, HTTPError and timeouts are OSError; ValueError: a URL http.client cannot encode
+    with urllib.request.urlopen(f"{base.rstrip('/')}/{path}", timeout=5) as r:
+        return r.read(MAX_IMAGE_BYTES + 1)
+
+
+def _file(path: str) -> bytes | None:
+    base = get_settings().building_media_dir
+    if not base:
+        return None
+    with open(Path(base) / path, "rb") as f:
+        return f.read(MAX_IMAGE_BYTES + 1)
+
+
+def _inline(value: str) -> bytes | None:
+    """The column holds the image itself: base64, optionally as a data: URL."""
+    value = value.strip()
+    if value.startswith("data:"):
+        value = value.partition(",")[2]
+    if not value or len(value) > MAX_IMAGE_BYTES * 4 // 3 + 4:
+        return None
+    return base64.b64decode("".join(value.split()), validate=True)  # binascii.Error is a ValueError
+
+
+class _PinnedHostKey(paramiko.MissingHostKeyPolicy):
+    """Accepts their server's key only when it matches VMS_BUILDING_SFTP_HOST_KEY; any key while that is empty."""
+
+    def missing_host_key(self, client, hostname, key):  # noqa: ANN001  # paramiko's signature
+        pinned = get_settings().building_sftp_host_key
+        # shortcut: unpinned accepts any key (setup has no known_hosts); pin the fingerprint check-building shows
+        if pinned and key.fingerprint != pinned.strip():
+            raise paramiko.SSHException(f"host key {key.fingerprint} is not the pinned {pinned}")
+
+
+def _sftp_host() -> str | None:
+    s = get_settings()
+    return s.building_sftp_host or (make_url(s.building_db_url).host if s.building_db_url else None)
+
+
+def _sftp(path: str) -> bytes | None:
+    s = get_settings()
+    host = _sftp_host()
+    if not (host and s.building_sftp_user):
+        return None
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(_PinnedHostKey())
+    key = s.building_sftp_key_path or None
+    try:
+        # shortcut: one SSH login per image (two per lookup, well under a second on the LAN); pool it if that shows
+        client.connect(
+            host,
+            s.building_sftp_port,
+            s.building_sftp_user,
+            password=None if key else s.building_sftp_password or None,
+            key_filename=key,
+            passphrase=s.building_sftp_password or None if key else None,
+            timeout=5,
+            banner_timeout=5,
+            auth_timeout=5,
+            allow_agent=False,
+            look_for_keys=False,
+        )
+        with client.open_sftp() as sftp, sftp.open(posixpath.join(s.building_sftp_dir, path), "rb") as f:
+            return f.read(MAX_IMAGE_BYTES + 1)
+    finally:
+        client.close()
+
+
+def sftp_host_key() -> str | None:
+    """Their SFTP server's key fingerprint (SHA256:...), to pin; None when it cannot be reached."""
+    host = _sftp_host()
+    if not host:
         return None
     try:
-        with urllib.request.urlopen(f"{base.rstrip('/')}/{path.lstrip('/')}", timeout=5) as r:
-            data = r.read(MAX_IMAGE_BYTES + 1)
-    except (OSError, ValueError):  # URLError, HTTPError, timeouts; ValueError: a URL http.client cannot encode
+        t = paramiko.Transport(socket.create_connection((host, get_settings().building_sftp_port), timeout=5))
+    except OSError:
         return None
-    return data if len(data) <= MAX_IMAGE_BYTES else None
+    try:
+        t.banner_timeout = 5
+        t.start_client(timeout=5)
+        return t.get_remote_server_key().fingerprint
+    except (OSError, paramiko.SSHException):
+        return None
+    finally:
+        t.close()
 
 
 # Connection test for setup (`vms-admin check-building`): read only like the rest, and it shows only codes, counts and
@@ -100,10 +202,6 @@ _WRITE = re.compile(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|ALL PRIVILEGES)\
 
 def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
     """Steps as (passed, what, detail); None = information only. Stops at the first failed connection step."""
-    import socket
-
-    from sqlalchemy.engine import make_url
-
     s = get_settings()
     if not s.building_db_url:
         return [(False, "VMS_BUILDING_DB_URL", "not set: Kartu Visitor is off")]
@@ -138,14 +236,41 @@ def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
             image = c.execute(text(_DIAGNOSTICS["image"]), {"today": today}).scalar()
     except Exception as e:  # driver errors carry the server's message (wrong password, unknown database, ...)
         return [*steps, (False, "Database", str(e).splitlines()[0][:200])]
-    if not s.building_media_url:
-        steps.append((None, "Images", "VMS_BUILDING_MEDIA_URL not set: the kiosk photographs the card instead"))
-    elif not image:
-        steps.append((None, "Images", "no image path today to test with"))
-    else:
-        ok = fetch_image(str(image)) is not None
-        detail = f"{s.building_media_url} serves their paths"
-        if not ok:
-            detail = f"could not fetch {image} from {s.building_media_url}: ask about a file share or SFTP"
-        steps.append((ok, "Images", detail))
+    if not image:
+        return [*steps, (None, "Images", "no image value today to test with (check again during office hours)")]
+    return steps + _diagnose_images(str(image))
+
+
+def _diagnose_images(value: str) -> list[tuple[bool | None, str, str]]:
+    """Tries every image mode on one of today's values, so setup can pick the one that works on site."""
+    s = get_settings()
+    rel = value.lstrip("/")
+    shown = value if len(value) <= 80 else f"{value[:60]}... ({len(value)} characters)"
+    steps: list[tuple[bool | None, str, str]] = [(None, "Image value", shown)]
+    where = {
+        "http": s.building_media_url and f"{s.building_media_url.rstrip('/')}/{rel}",
+        "file": s.building_media_dir and str(Path(s.building_media_dir) / rel),
+        "inline": "the value itself as base64",
+        "sftp": s.building_sftp_user
+        and f"sftp://{s.building_sftp_user}@{_sftp_host()}:{s.building_sftp_port}"
+        f"{posixpath.join(s.building_sftp_dir, rel)}",
+    }
+    needs = {"http": "VMS_BUILDING_MEDIA_URL", "file": "VMS_BUILDING_MEDIA_DIR", "sftp": "VMS_BUILDING_SFTP_USER"}
+    working = []
+    for mode in MEDIA_MODES:
+        label = f"Images: {mode}" + (" (in use)" if mode == s.building_media_mode else "")
+        if not where[mode]:
+            steps.append((None, label, f"not set up ({needs[mode]} empty)"))
+            continue
+        ok = fetch_image(value, mode) is not None
+        working += [mode] if ok else []
+        steps.append((ok if mode == s.building_media_mode else (ok or None), label,
+                      f"{'works' if ok else 'nothing'}: {where[mode]}"))  # fmt: skip
+    if s.building_sftp_user:
+        key = sftp_host_key()
+        pinned = "pinned" if s.building_sftp_host_key else "set VMS_BUILDING_SFTP_HOST_KEY to this to pin it"
+        steps.append((None, "SFTP host key", f"{key} ({pinned})" if key else "server not reachable"))
+    if s.building_media_mode not in working:
+        hint = f"set VMS_BUILDING_MEDIA_MODE={working[0]}" if working else "the kiosk photographs the card instead"
+        steps.append((None, "Images", f"the mode in use gets nothing: {hint}"))
     return steps
