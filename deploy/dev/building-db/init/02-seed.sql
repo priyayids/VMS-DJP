@@ -73,9 +73,10 @@ SELECT
   'Indonesia', phone, company, TIMESTAMP(CURDATE() + INTERVAL d DAY, '23:59:59'), 'Petugas Contoh', '1',
   area, floor, inst, '1', purpose, 'Ruang tujuan',
   'mock', '', CURDATE() + INTERVAL d DAY,
-  -- paths as the owner saw them in the real data ("/media/webcam/<uuid>.jpeg"); mock: the ID card folder name
-  CONCAT('/media/ktp/', UUID(), '.jpeg'),
-  CONCAT('/media/webcam/', UUID(), '.jpeg'),
+  -- real paths look like "/media/webcam/<uuid>.jpeg"; mock: the ID card folder name, and every row points at the
+  -- two sample files in deploy/dev/building-db/media/ so the image modes can be tested
+  '/media/ktp/mock-ktp.jpeg',
+  '/media/webcam/mock-face.jpeg',
   TIMESTAMP(CURDATE() + INTERVAL d DAY, cin), IFNULL(TIMESTAMP(CURDATE() + INTERVAL d DAY, cout), '0000-00-00 00:00:00'),
   TIMESTAMP(CURDATE() + INTERVAL d DAY, cin), 'resepsionis', IF(cout IS NULL, 1, 2), '', '', ''
 FROM mock ORDER BY n;

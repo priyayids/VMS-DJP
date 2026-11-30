@@ -23,6 +23,8 @@ out/
 !deploy/dev/db-init/*.sql
 !backend/tests/fixtures/*.sql
 !deploy/dev/building-db/init/*.sql
+# synthetic images of the building-db mock, labelled MOCK: the one media folder allowed in git
+!deploy/dev/building-db/media/
 agent/.venv/
 deploy/server-windows/.env
 deploy/server-windows/legacy/
