@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -31,6 +32,49 @@ class Settings(BaseSettings):
     # Maintenance reports (docs/operations.md): health checks and server errors are kept this long.
     ops_retention_days: int = 365
     backup_dir: Path | None = None  # the backup folder mounted read only, listed in the maintenance report
+
+    # Separate connection fields, an alternative to the URLs above (no URL-encoding of passwords needed).
+    # Setting a *_HOST builds that database's URL(s) from these fields, unless the URL setting itself is set.
+    db_host: str | None = None
+    db_port: int = 5432
+    db_name: str = "vms"
+    db_user: str | None = None  # runtime user (vms_app)
+    db_password: str = ""
+    db_migration_user: str | None = None  # schema owner for alembic (vms); unset: keep VMS_MIGRATION_DATABASE_URL
+    db_migration_password: str = ""
+    building_db_host: str | None = None
+    building_db_port: int = 3306
+    building_db_name: str = "vms_kpdjpnew"
+    building_db_user: str | None = None  # SELECT-only user
+    building_db_password: str = ""
+
+    @model_validator(mode="after")
+    def _urls_from_fields(self) -> "Settings":
+        def url(driver: str, host: str, port: int, name: str, user: str | None, password: str, **query: str) -> str:
+            if not user:
+                raise ValueError(f"{host}: a user is required when the host is set")
+            return URL.create(driver, user, password or None, host, port, name, query).render_as_string(False)
+
+        # A URL set explicitly always wins: tests point VMS_DATABASE_URL at vms_test, and a .env holding
+        # these fields must never redirect them to the dev database.
+        given = self.model_fields_set
+        if self.db_host:
+            pg = ("postgresql+psycopg", self.db_host, self.db_port, self.db_name)
+            if "database_url" not in given:
+                self.database_url = url(*pg, self.db_user, self.db_password)
+            if self.db_migration_user and "migration_database_url" not in given:
+                self.migration_database_url = url(*pg, self.db_migration_user, self.db_migration_password)
+        if self.building_db_host and "building_db_url" not in given:
+            self.building_db_url = url(
+                "mysql+pymysql",
+                self.building_db_host,
+                self.building_db_port,
+                self.building_db_name,
+                self.building_db_user,
+                self.building_db_password,
+                charset="latin1",
+            )
+        return self
 
 
 @lru_cache
