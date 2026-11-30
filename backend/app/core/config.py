@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://vms_app:vms_app@127.0.0.1:55432/vms"
     migration_database_url: str = "postgresql+psycopg://vms:vms@127.0.0.1:55432/vms"
     jwt_secret: str = Field(min_length=32)
+    # Encrypts the passwords saved on the Kartu Visitor admin page (any text, 32+ characters). Losing or changing it
+    # only means entering those passwords again.
+    settings_key: str = ""  # shorter than 32: no key (compose passes an empty value when it is unset)
     jwt_ttl_minutes: int = 240  # 4-hour staff session (no "Ingat saya")
     jwt_remember_days: int = 30  # "Ingat saya" on the admin login
     timezone: str = "Asia/Jakarta"
@@ -40,6 +43,7 @@ class Settings(BaseSettings):
     building_sftp_user: str | None = None
     building_sftp_password: str = ""  # with a key: the key's passphrase, if it has one
     building_sftp_key_path: str | None = None  # private key file (OpenSSH format); empty: password login
+    building_sftp_key: str | None = None  # the key itself, as the admin page stores it; wins over the path
     building_sftp_dir: str = "/"  # the folder holding their "media" folder, on their server
     building_sftp_host_key: str | None = None  # SHA256:... fingerprint check-building shows; empty: not pinned
     # Maintenance reports (docs/operations.md): health checks and server errors are kept this long.

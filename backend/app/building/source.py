@@ -3,6 +3,7 @@ SELECT-only (the real guarantee), every session is set READ ONLY, and this modul
 Their schema and our mock: deploy/dev/building-db/."""
 
 import base64
+import io
 import posixpath
 import re
 import socket
@@ -16,7 +17,7 @@ import paramiko
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.core.config import get_settings
+from app.building.config import settings
 
 # Badges are handed back and reused: only today's visit that has not checked out belongs to the visitor at the kiosk.
 # shortcut: "not checked out" = the zero date (their column is NOT NULL); check against one real active row.
@@ -42,13 +43,17 @@ class BuildingVisit:
 
 
 def enabled() -> bool:
-    return bool(get_settings().building_db_url)
+    return bool(settings().building_db_url)
 
 
-@lru_cache
 def _engine() -> Engine:
+    return _engine_for(settings().building_db_url or "")
+
+
+@lru_cache(maxsize=4)  # one pool per URL: a changed setting gets a new pool, the old one stops being used
+def _engine_for(url: str) -> Engine:
     return create_engine(
-        get_settings().building_db_url or "",
+        url,
         pool_pre_ping=True,
         pool_recycle=600,
         hide_parameters=True,  # their visitors' data stays out of our logs too
@@ -58,7 +63,7 @@ def _engine() -> Engine:
 
 def active_visit(number: str, today: date) -> BuildingVisit | None:
     """Today's open visit on badge <prefix><number> in the DJP section; None when there is none."""
-    s = get_settings()
+    s = settings()
     params: dict[str, str | date] = {"badge": f"{s.building_badge_prefix}{number}", "today": today}
     filters = ""
     if s.building_area_id:
@@ -81,7 +86,7 @@ def fetch_image(value: str, mode: str | None = None) -> bytes | None:
     """The image behind one of their stored image values, by VMS_BUILDING_MEDIA_MODE (or `mode`); None when it
     cannot be had. Path modes accept only a plain relative path, so a value in their database cannot point us at
     another host or outside the media folder."""
-    mode = mode or get_settings().building_media_mode
+    mode = mode or settings().building_media_mode
     try:
         if mode == "inline":
             data = _inline(value)
@@ -95,7 +100,7 @@ def fetch_image(value: str, mode: str | None = None) -> bytes | None:
 
 
 def _http(path: str) -> bytes | None:
-    base = get_settings().building_media_url
+    base = settings().building_media_url
     if not base:
         return None
     # URLError, HTTPError and timeouts are OSError; ValueError: a URL http.client cannot encode
@@ -104,7 +109,7 @@ def _http(path: str) -> bytes | None:
 
 
 def _file(path: str) -> bytes | None:
-    base = get_settings().building_media_dir
+    base = settings().building_media_dir
     if not base:
         return None
     with open(Path(base) / path, "rb") as f:
@@ -125,34 +130,37 @@ class _PinnedHostKey(paramiko.MissingHostKeyPolicy):
     """Accepts their server's key only when it matches VMS_BUILDING_SFTP_HOST_KEY; any key while that is empty."""
 
     def missing_host_key(self, client, hostname, key):  # noqa: ANN001  # paramiko's signature
-        pinned = get_settings().building_sftp_host_key
+        pinned = settings().building_sftp_host_key
         # shortcut: unpinned accepts any key (setup has no known_hosts); pin the fingerprint check-building shows
         if pinned and key.fingerprint != pinned.strip():
             raise paramiko.SSHException(f"host key {key.fingerprint} is not the pinned {pinned}")
 
 
 def _sftp_host() -> str | None:
-    s = get_settings()
+    s = settings()
     return s.building_sftp_host or (make_url(s.building_db_url).host if s.building_db_url else None)
 
 
 def _sftp(path: str) -> bytes | None:
-    s = get_settings()
+    s = settings()
     host = _sftp_host()
     if not (host and s.building_sftp_user):
         return None
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(_PinnedHostKey())
-    key = s.building_sftp_key_path or None
+    passphrase = s.building_sftp_password or None
+    pkey = load_key(s.building_sftp_key, passphrase) if s.building_sftp_key else None
+    key = None if pkey else s.building_sftp_key_path or None
     try:
         # shortcut: one SSH login per image (two per lookup, well under a second on the LAN); pool it if that shows
         client.connect(
             host,
             s.building_sftp_port,
             s.building_sftp_user,
-            password=None if key else s.building_sftp_password or None,
+            password=None if pkey or key else passphrase,
+            pkey=pkey,
             key_filename=key,
-            passphrase=s.building_sftp_password or None if key else None,
+            passphrase=passphrase if key else None,
             timeout=5,
             banner_timeout=5,
             auth_timeout=5,
@@ -165,13 +173,25 @@ def _sftp(path: str) -> bytes | None:
         client.close()
 
 
+def load_key(text_: str, passphrase: str | None) -> paramiko.PKey:
+    """A private key from its text (OpenSSH or PEM). SSHException when it is not one, or the passphrase is wrong."""
+    for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
+        try:
+            return kind.from_private_key(io.StringIO(text_), password=passphrase)
+        except paramiko.PasswordRequiredException:
+            raise
+        except (paramiko.SSHException, ValueError):
+            continue
+    raise paramiko.SSHException("not a private key, or a wrong passphrase")
+
+
 def sftp_host_key() -> str | None:
     """Their SFTP server's key fingerprint (SHA256:...), to pin; None when it cannot be reached."""
     host = _sftp_host()
     if not host:
         return None
     try:
-        t = paramiko.Transport(socket.create_connection((host, get_settings().building_sftp_port), timeout=5))
+        t = paramiko.Transport(socket.create_connection((host, settings().building_sftp_port), timeout=5))
     except OSError:
         return None
     try:
@@ -202,7 +222,7 @@ _WRITE = re.compile(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|ALL PRIVILEGES)\
 
 def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
     """Steps as (passed, what, detail); None = information only. Stops at the first failed connection step."""
-    s = get_settings()
+    s = settings()
     if not s.building_db_url:
         return [(False, "VMS_BUILDING_DB_URL", "not set: Kartu Visitor is off")]
     url = make_url(s.building_db_url)
@@ -243,7 +263,7 @@ def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
 
 def _diagnose_images(value: str) -> list[tuple[bool | None, str, str]]:
     """Tries every image mode on one of today's values, so setup can pick the one that works on site."""
-    s = get_settings()
+    s = settings()
     rel = value.lstrip("/")
     shown = value if len(value) <= 80 else f"{value[:60]}... ({len(value)} characters)"
     steps: list[tuple[bool | None, str, str]] = [(None, "Image value", shown)]

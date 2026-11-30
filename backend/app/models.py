@@ -1,6 +1,7 @@
 """Imports every model so Base.metadata is complete (Alembic, tests)."""
 
 from app.audit.models import AuditEvent
+from app.building.models import BuildingSetting
 from app.core.ratelimit import RateLimit
 from app.documents.models import PendingDocument
 from app.integration.models import ApiKey, ApiUpload
@@ -16,6 +17,7 @@ from app.visits.models import Attendance, VisitDevice, VisitRequest
 __all__ = [
     "ApiKey",
     "ApiUpload",
+    "BuildingSetting",
     "IdType",
     "PendingDocument",
     "LegacyAttendanceArchive",

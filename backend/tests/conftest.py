@@ -211,6 +211,16 @@ def make_pending(db, kiosk_id: int, id_type: str = "KTP", source: str = "SCANNER
 
 
 @pytest.fixture(autouse=True)
+def forget_building_settings():
+    """The Kartu Visitor page's settings are cached per worker: a test's save must not leak into the next test."""
+    from app.building import config
+
+    config.forget()
+    yield
+    config.forget()
+
+
+@pytest.fixture(autouse=True)
 def clear_rate_limits():
     """Rate-limit counters use their own connection (outside the per-test rollback): start each test clean."""
     yield

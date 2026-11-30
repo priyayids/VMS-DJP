@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import Kiosk, Staff, current_kiosk, kiosk_or_staff
 from app.building import source as building
-from app.core.config import get_settings
 from app.core.db import get_db
 from app.documents import storage
 from app.masters.models import DeviceBrand, DeviceType, Floor, SeksiStaff, VisitPurpose
@@ -47,7 +46,7 @@ def options(_: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) ->
         **lists,
         id_types=types,
         seksi_pkl=[Person(id=s.id, name=s.name) for s in active_items(db, SeksiStaff)],
-        building_badge_prefix=get_settings().building_badge_prefix if building.enabled() else None,
+        building_badge_prefix=building.settings().building_badge_prefix if building.enabled() else None,
     )
 
 

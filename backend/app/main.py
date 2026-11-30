@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.audit.router import router as audit_router
 from app.audit.service import client_ip
 from app.auth.router import router as auth_router
+from app.building.router import router as building_settings_router
 from app.core.config import get_settings
 from app.core.db import get_db, get_engine
 from app.core.logs import setup_logging
@@ -133,6 +134,7 @@ def create_app() -> FastAPI:
         events_router,
         integration_keys.router,
         kiosk_devices_router,
+        building_settings_router,
     ):
         app.include_router(router, prefix="/api/v1")
 

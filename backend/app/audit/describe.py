@@ -27,6 +27,7 @@ ACTIVITY_LABEL = {
     "API_KEY_CREATE": "Membuat API key",
     "API_KEY_UPDATE": "Mengubah API key",
     "API_KEY_DELETE": "Menghapus API key",
+    "BUILDING_SETTINGS_UPDATE": "Mengubah pengaturan Kartu Visitor",
 }
 
 FIELD = {

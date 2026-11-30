@@ -15,7 +15,6 @@ from app.audit.service import record
 from app.auth.deps import ApiClient, Kiosk, Staff, current_kiosk
 from app.building import source as building
 from app.core import clock, ratelimit
-from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.normalize import normalize_id_number
 from app.documents import storage
@@ -266,7 +265,7 @@ def kiosk_building_card(
     # Badge numbers are small and sequential: cap the tries per kiosk, hits and misses alike, per minute and per day.
     ratelimit.hit(f"badge:device:{kiosk.id}", LOOKUPS_PER_MINUTE, 60)
     ratelimit.hit(f"badge-day:device:{kiosk.id}", BADGE_LOOKUPS_PER_DAY, 86_400)
-    badge = f"{get_settings().building_badge_prefix}{body.number}"
+    badge = f"{building.settings().building_badge_prefix}{body.number}"
     try:
         found = building.active_visit(body.number, clock.today())
     except SQLAlchemyError:

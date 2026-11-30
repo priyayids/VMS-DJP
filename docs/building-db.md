@@ -12,10 +12,21 @@ The VMS never writes to the building database:
 3. `backend/app/building/source.py` holds every query (the lookup, and the read-only connection test).
 
 ## Settings
-Production: `.\vms.ps1 building-setup` asks for each value, writes `.env` and tests the connection; `.\vms.ps1
-check-building` (or `vms-admin check-building`) tests again and lists the area/instansi codes, badge numbers and
-checkout values seen today, which is how to choose the values below (`deploy/OFFLINE.md` §5). Dev: `backend/.env`,
-then restart the API. With no URL the kiosk does not offer Kartu Visitor.
+Two places, and `.env` wins:
+- **Admin page** (Pengguna & Role → Kartu Visitor, permission `user.manage`): for setting up and testing on site.
+  Used while `.env` sets no building database. Saved in our database (`building_setting`); the database password,
+  SFTP password and SFTP key are encrypted with `VMS_SETTINGS_KEY` (install adds it to `.env`) and never sent back to
+  the browser. Every save is in the activity log (field names, never secret values). **Tes koneksi** runs the same
+  checks as `check-building` on the saved settings. A field left empty keeps the `.env` value (production's
+  `/building-media` folder, the `T-` prefix). A new or lost `VMS_SETTINGS_KEY` makes the stored secrets unreadable:
+  the page says so and asks for them again. Other API workers pick a save up within 10 seconds.
+- **`.env`**: once `VMS_BUILDING_DB_URL` (or `VMS_BUILDING_DB_HOST`) is set, every `VMS_BUILDING_*` value comes from
+  `.env` and the page only shows them. Production: `.\vms.ps1 building-setup` asks for each value, writes `.env` and
+  tests the connection; `.\vms.ps1 check-building` (or `vms-admin check-building`) tests again and lists the
+  area/instansi codes, badge numbers and checkout values seen today, which is how to choose the values below
+  (`deploy/OFFLINE.md` §5).
+
+With no database host in either place the kiosk does not offer Kartu Visitor.
 
 | Variable | Example | Meaning |
 |---|---|---|

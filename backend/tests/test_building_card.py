@@ -34,9 +34,9 @@ def configured(monkeypatch):
     monkeypatch.setattr(s, "building_area_id", "1")
     monkeypatch.setattr(s, "building_instansi_id", None)
     monkeypatch.setattr(s, "building_badge_prefix", "T-")
-    building._engine.cache_clear()
+    building._engine_for.cache_clear()
     yield s
-    building._engine.cache_clear()
+    building._engine_for.cache_clear()
 
 
 def _mock_reachable() -> bool:
@@ -77,7 +77,7 @@ def test_instansi_filter(configured, monkeypatch):
 @mock_db
 def test_sessions_are_read_only_even_with_write_rights(configured, monkeypatch):
     monkeypatch.setattr(configured, "building_db_url", MOCK.format(user="root:root"))
-    building._engine.cache_clear()
+    building._engine_for.cache_clear()
     with building._engine().connect() as c, pytest.raises(OperationalError, match="READ ONLY"):
         c.execute(text("DELETE FROM sets_transvisitor WHERE visitorID = -1"))
 
@@ -319,6 +319,6 @@ def test_check_building_reports_values_and_rights(configured, monkeypatch):
     assert "area 1 / instansi 1" in steps["Visits today"][1] and "T-11" in steps["Badge numbers today"][1]
     assert "Budi" not in str(steps)  # codes and counts only, never a visitor's name
     monkeypatch.setattr(configured, "building_db_url", MOCK.format(user="root:root"))
-    building._engine.cache_clear()
+    building._engine_for.cache_clear()
     rights = {what: (passed, detail) for passed, what, detail in building.diagnose(TODAY)}["Account rights"]
     assert rights[0] is False and "ALL PRIVILEGES" in rights[1]
