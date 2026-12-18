@@ -235,6 +235,18 @@ _DIAGNOSTICS = {
     "image": "SELECT visitor_imgreal FROM sets_transvisitor WHERE visitor_date = :today AND visitor_imgreal <> '' "
     "ORDER BY visitorID DESC LIMIT 1",
 }
+_LAYOUT = (
+    "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_KEY FROM information_schema.COLUMNS "
+    "WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION"
+)
+
+
+def table_layout() -> list[tuple[str, ...]]:
+    """Their schema as (table, column, type, nullable, key) rows, no data: taken home from the one site visit."""
+    with _engine().connect() as c:
+        return [tuple(str(v) for v in r) for r in c.execute(text(_LAYOUT))]
+
+
 _WRITE = re.compile(r"\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|ALL PRIVILEGES)\b", re.I)
 
 

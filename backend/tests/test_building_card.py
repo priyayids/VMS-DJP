@@ -347,3 +347,11 @@ def test_check_building_reports_values_and_rights(configured, monkeypatch):
     building._engine_for.cache_clear()
     rights = {what: (passed, detail) for passed, what, detail in building.diagnose(clock.today())}["Account rights"]
     assert rights[0] is False and "ALL PRIVILEGES" in rights[1]
+
+
+@mock_db
+def test_table_layout_lists_columns_without_rows(configured):
+    layout = building.table_layout()
+    cols = {(t, c) for t, c, *_ in layout}
+    assert ("sets_transvisitor", "visitor_numbadge") in cols and ("sets_transvisitor", "visitor_imgreal") in cols
+    assert "Budi" not in str(layout)  # names of tables and columns only, never a row

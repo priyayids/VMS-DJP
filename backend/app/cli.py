@@ -83,7 +83,15 @@ def main(argv: list[str] | None = None) -> int:
         r.add_argument("--month", required=True, help="e.g. 2026-11")
         r.add_argument("--out", required=True, help="the .xlsx file to write")
     sub.add_parser("check-building", help="test the building-floor VMS connection and show its values (read only)")
+    sub.add_parser("building-layout", help="print the building DB's tables and columns as TSV (no rows)")
     args = parser.parse_args(argv)
+    if args.cmd == "building-layout":  # needs no VMS database
+        from app.building.source import table_layout
+
+        print("table\tcolumn\ttype\tnullable\tkey")
+        for row in table_layout():
+            print("\t".join(row))
+        return 0
     if args.cmd == "check-building":  # needs no VMS database
         from app.building.source import diagnose
         from app.core import clock

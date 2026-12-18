@@ -527,7 +527,14 @@ function Set-EnvValue([string]$key, [string]$value) {
 function Test-Building {
     Wait-Docker 60
     & docker compose exec -T api vms-admin check-building
-    if ($LASTEXITCODE -eq 0) { Say 'Kartu Visitor connection OK' } else { Warn 'Kartu Visitor connection has a problem (see FAIL above)' }
+    if ($LASTEXITCODE -eq 0) { Say 'Kartu Visitor connection OK' } else { Warn 'Kartu Visitor connection has a problem (see FAIL above)'; return }
+    # Their table layout (column names, no rows): the building DB is reachable only from here, so take this file home.
+    $dir = Join-Path $PSScriptRoot 'reports'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $file = Join-Path $dir "building-layout-$(Get-Date -Format yyyy-MM-dd).tsv"
+    $rows = & docker compose exec -T api vms-admin building-layout
+    if ($LASTEXITCODE -eq 0) { $rows | Set-Content -Path $file -Encoding UTF8; Say "Table layout saved: $file" }
+    else { Warn 'Could not read the table layout' }
 }
 
 function Ask-EnvValues([object[]]$keys) {

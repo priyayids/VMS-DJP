@@ -24,7 +24,8 @@ Two places, and `.env` wins:
   `.env` and the page only shows them. Production: `.\vms.ps1 building-setup` asks for each value, writes `.env` and
   tests the connection; `.\vms.ps1 check-building` (or `vms-admin check-building`) tests again and lists the
   area/instansi codes, badge numbers and checkout values seen today, which is how to choose the values below
-  (`deploy/OFFLINE.md` §5).
+  (`deploy/OFFLINE.md` §5). When it passes, `vms.ps1` also saves their table layout (`vms-admin building-layout`: tables
+  and columns, no rows) to `reports\building-layout-<date>.tsv`.
 
 With no database host in either place the kiosk does not offer Kartu Visitor.
 

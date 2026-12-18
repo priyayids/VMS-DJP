@@ -50,7 +50,7 @@ The building database is reachable only from this server, so every integration t
 | 3 | Desk PCs | Trust the CA: download `https://<server>/vms-root.crt`, then `certutil -addstore -f Root vms-root.crt`, or push it by Group Policy |
 | 4 | Admin → Pengguna & Role | Create staff accounts and roles; the installer's super admin is for setup only |
 | 5 | `.\vms.ps1 building-setup` | Enter the vendor's values with area and instansi **empty**; run `.\vms.ps1 check-building`; read the area/instansi pairs, badge numbers and image test; set area, instansi, badge prefix and image method; check again until all lines are OK |
-| 6 | `check-building` | Save their table layout to a file and take it back to the office (column names only, no data) |
+| 6 | `check-building` | Once it passes, it saves their table layout to `reports\building-layout-<date>.tsv` (column names only, no data): take that file back to the office |
 | 7 | Admin → Master | Floors and visit purposes |
 | 8 | `.\vms.ps1 add-kiosk "<name>"` | One token per kiosk; install each kiosk |
 | 9 | Admin → Access Keys | Only if the building calls our API: a key limited to their server's IP; set `VMS_INTEGRATION_DOCS=false` |
