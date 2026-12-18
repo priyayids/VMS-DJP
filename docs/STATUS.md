@@ -54,7 +54,9 @@ scripts passed. A three-agent QA pass (backend, browser UI, deploy) found about 
 owner decided to keep (badge lookup data, no Linux server tools).
 
 Not tested yet, needs the site or hardware:
-- the real building database and its image server (vendor questions in `docs/building-db.md`);
+- the real building database and its image server. Surveyed on site 2026-12-11: real formats in the code (area
+  `A-0003`, badge `VST-0016`, image paths), read-only DB account works; SFTP fix, HTTP test and our-server setup
+  still to do: `deploy/BUILDING-SERVER-RECON.md` "Progress";
 - the Windows scripts on real Windows (PowerShell 5.1), the scheduled tasks included;
 - the Windows scanner agent on a real D600 Plus (`deploy/kiosk-windows/README.md` §5);
 - the full offline bundle with the server images (only the kiosk parts were built and installed offline).

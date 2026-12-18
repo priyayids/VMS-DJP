@@ -74,20 +74,21 @@ writes them to `.env`, restarts the API and runs the test. Test again any time w
 (tools.cmd → 11). The test is read only and shows codes and counts, never a visitor's name:
 
 ```
-      Database: mysql+pymysql://vms_ro@10.0.0.20:3306/vms_kpdjpnew
-      Filters: area=(none) instansi=(none) badge prefix='T-'
+      Database: mysql+pymysql://vms_ro@10.254.10.30:3306/vms_kpdjpnew
+      Filters: area=(none) instansi=(none) badge prefix='VST-'
 OK    Network: port reachable
 OK    Login: connected, session is READ ONLY
 OK    Account rights: SELECT only
-OK    Visits today: area 1 / instansi 1: 8, area 1 / instansi 2: 2, area 2 / instansi 3: 2
-      Badge numbers today: T-1, T-11, T-12, T-2, T-3
-      visitor_checkOut values: 0000-00-00 00:00:00 (10), 2026-11-28 08:00:00 (1)
-OK    Images: http://10.0.0.20 serves their paths
+OK    Visits today: area A-0003 / instansi 61: 8, area A-0003 / instansi 64: 3, area A-0001 / instansi 3: 2
+      Badge numbers today: VST-0007, VST-0008, VST-0009, VST-0010, VST-0011
+      visitor_checkOut values: 0000-00-00 00:00:00 (10), 2026-12-11 08:00:00 (1)
+OK    Images: sftp: works: sftp://vms_ro@10.254.10.30:8022/mnt/.../vms_kpdjp/dir_uploads/visitor/area_3/webcam/...
 ```
 How to read it and tune the values:
 1. Run it first with area and instansi **empty**: *Visits today* lists every area/instansi pair in use. Ask the
    building which area is the DJP section and which instansi is DJP, then set them with `building-setup`.
-2. *Badge numbers today* shows the real badge format: set the prefix (`T-`) to what comes before the number.
+2. *Badge numbers today* shows the real badge format: set the prefix (`VST-`) to what comes before the number.
+   Leading zeros do not matter: `VST-0016` is found when the visitor types `16`.
 3. *visitor_checkOut values*: the most common value for people still inside must be `0000-00-00 00:00:00`. If it is
    something else (empty, `NULL`), tell the developers: the lookup's "not checked out" rule must change.
 4. *Images* FAIL: their image paths are not served over HTTP. Leave the image URL empty (the kiosk photographs the
