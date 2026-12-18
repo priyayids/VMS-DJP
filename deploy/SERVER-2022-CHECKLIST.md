@@ -37,7 +37,8 @@ The building database is reachable only from this server, so every integration t
 - The badge number format (e.g. `T-12`).
 
 ## B. Before leaving the office
-1. Rehearse on a Server 2022 VM against the mock building database (`deploy/dev/building-db`).
+1. Rehearse on a Server 2022 VM against the mock building database (`deploy/dev/building-db`). Done on a Windows 11
+   machine on 2026-12-18 (`docs/STATUS.md`); repeat on a 2022 VM when one is available.
 2. Bring the offline bundle, checked with `SHA256SUMS`.
 3. Bring this checklist and an empty handover sheet.
 
@@ -54,7 +55,7 @@ The building database is reachable only from this server, so every integration t
 | 7 | Admin → Master | Floors and visit purposes |
 | 8 | `.\vms.ps1 add-kiosk "<name>"` | One token per kiosk; install each kiosk |
 | 9 | Admin → Access Keys | Only if the building calls our API: a key limited to their server's IP; set `VMS_INTEGRATION_DOCS=false` |
-| 10 | `.env` | `BACKUP_DIR=D:\VMS-Backups`; arrange a copy to the NAS |
+| 10 | `.env` | `VMS_BACKUP_DIR` (install asked, default `D:\VMS-Backups`); arrange a copy to the NAS |
 | 11 | `.\vms.ps1 backup` | First backup; check the folder has `db.dump`, `media.tgz`, `caddy-ca.tgz`, `SHA256SUMS` |
 | 12 | Legacy cutover | Only if the old data is moved now (`server-windows/README.md` §7) |
 | 13 | Acceptance test | `OFFLINE.md` §7, including a real lobby badge from today through the kiosk |

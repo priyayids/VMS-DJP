@@ -7,7 +7,7 @@ Visitor management for the DJP data center: a touch kiosk with an ID-card scanne
 | `frontend/` | React + Vite: kiosk (`/`) and admin (`/admin`) | below |
 | `backend/` | FastAPI + PostgreSQL 16: API, OCR, legacy import | `backend/README.md` |
 | `agent/` | Scanner agent on each kiosk PC (Plustek D600 Plus) | `agent/README.md` |
-| `deploy/` | Server (Windows + Docker) and kiosk (Ubuntu) installers | `deploy/README.md` |
+| `deploy/` | Server (Windows, native) and kiosk (Ubuntu, Windows) installers | `deploy/README.md` |
 | `docs/` | Project status and next steps; integration API guide; design spec, plans and review ledgers | `docs/STATUS.md` |
 
 **Where things stand and what is next:** `docs/STATUS.md`. **For other systems registering visitors (the

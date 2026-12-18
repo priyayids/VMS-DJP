@@ -2,7 +2,7 @@
 
 | Folder | For | Start with |
 |---|---|---|
-| [`server-windows/`](server-windows/README.md) | The server: Windows Server + Docker (database, API, web) | `install.cmd` |
+| [`server-windows/`](server-windows/README.md) | The server: Windows Server, native services (database, API, web) | `install.cmd` |
 | [`kiosk-linux/`](kiosk-linux/README.md) | Each kiosk PC: Debian/Ubuntu (scanner agent, kiosk browser) | `sudo ./install.sh` |
 | [`kiosk-windows/`](kiosk-windows/README.md) | A kiosk PC on Windows 10/11 (scanner agent over the official driver) | `install.cmd` |
 | [`offline/`](OFFLINE.md) | The offline bundle for sites without internet, and the deploy plan | `deploy/OFFLINE.md` |
@@ -14,10 +14,10 @@ Order for a new site (no internet on site: build the bundle first, `OFFLINE.md`)
 3. Install each kiosk.
 
 ```
- Kiosk PC (Ubuntu)                          Server (Windows + Docker)
+ Kiosk PC (Ubuntu)                          Server (Windows services)
  ┌───────────────────────────────┐   HTTPS   ┌──────────────────────────────────┐
  │ Chrome kiosk ─────────────────┼──────────▶│ web (Caddy) ─▶ api ─▶ db         │
- │   │ http://127.0.0.1:8765     │           │ monthly backup ─▶ C:\VMS-Backups │
+ │   │ http://127.0.0.1:8765     │           │ monthly backup ─▶ D:\VMS-Backups │
  │   ▼                           │           └──────────────────────────────────┘
  │ vms-agent ─USB─▶ D600 scanner │
  └───────────────────────────────┘
@@ -26,8 +26,8 @@ Order for a new site (no internet on site: build the bundle first, `OFFLINE.md`)
 ## Integration API through the proxy
 Caddy forwards all of `/api/*`, so other systems reach the integration API (`/api/integration/v1`) and its docs
 (`/api/integration/docs`) on the same address as the admin. Create their keys in the admin (Pengguna & Role → Access
-Keys), ideally limited to their server's IP. To hide the docs page in production, set `VMS_INTEGRATION_DOCS=false` for
-the API. Contract: `../docs/integration-api.md`.
+Keys), ideally limited to their server's IP. To hide the docs page in production, set `VMS_INTEGRATION_DOCS=false` in
+the server's `.env` and restart. Contract: `../docs/integration-api.md`.
 
 ## Demo instance (shared Linux host behind nginx)
 `deploy/demo/` layers on the production compose file: plain-HTTP Caddy on `127.0.0.1:8096`, the host's nginx holds the

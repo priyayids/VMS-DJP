@@ -16,7 +16,7 @@ In PowerShell, in `deploy\server-windows`:
 Or double-click `tools.cmd` and pick 6 or 7. Without a month, both take last month. The `reports\` folder gets the same access limits as the backups:
 the files hold usernames, IP addresses and visitor counts.
 
-Elsewhere (dev, or by hand in the container): `vms-admin maintenance-report --month 2026-11 --out file.xlsx`, and
+Elsewhere (dev): `vms-admin maintenance-report --month 2026-11 --out file.xlsx`, and
 `vms-admin security-report` with the same options.
 
 ## Where the data comes from
@@ -25,8 +25,8 @@ Elsewhere (dev, or by hand in the container): `vms-admin maintenance-report --mo
 | Health check: app version, schema revision, database size, free disk on the media volume, kiosks seen in the last hour | table `health_check`, one row per hour, written by the API | 12 months (`VMS_OPS_RETENTION_DAYS`, default 365) |
 | Server errors (HTTP 5xx): time, request ID, method, path without query string, error type, first line of the message | table `server_error`, written when the error happens | 12 months |
 | Logins, failed logins, exports, ID views, account, key and token changes | table `audit_event` (Log Aktivitas) | not purged; the table refuses edits and deletes |
-| Backups | folder names and sizes in `BACKUP_DIR`, mounted read only into the API | as `BACKUP_KEEP` (12 monthly) |
-| Request log: one JSON line per request (time, request ID, method, path, status, duration, IP) and full tracebacks | container log: `.\vms.ps1 logs api` | Docker rotates 10 MB x 10 files per service: short-term troubleshooting only |
+| Backups | folder names and sizes in `VMS_BACKUP_DIR`, read by the API | as `BACKUP_KEEP` (12 monthly) |
+| Request log: one JSON line per request (time, request ID, method, path, status, duration, IP) and full tracebacks | service log: `.\vms.ps1 logs api` (`logs\djp-vms-api.*.log`) | rolled at 10 MB x 10 files: short-term troubleshooting only |
 
 The query string never reaches a log or a table: kiosk and admin searches carry names and ID numbers. A server error
 stores only the first line of the message, because database errors carry the query values on later lines.
@@ -37,7 +37,7 @@ month of installation is not counted as downtime. If the server itself is off, t
 column on the *Gangguan layanan* sheet is where you say whether that was planned.
 
 **Request ID.** Every response carries `X-Request-ID`. A row on *Pemeliharaan korektif* has the same ID as the JSON
-lines in `.\vms.ps1 logs api`, so you can find the traceback for an error (while the container log still holds it).
+lines in `.\vms.ps1 logs api`, so you can find the traceback for an error (while the service log still holds it).
 
 ## Laporan pemeliharaan: sheets
 | Sheet | Content | You fill in |

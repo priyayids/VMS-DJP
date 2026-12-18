@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-28. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
+Last updated: 2026-12-18. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
 Demo: `https://demo-vms.app-cube.tech` runs 0.4.0 (see `deploy/README.md` → Demo instance).
 
 ## Where it stands
@@ -49,6 +49,19 @@ Tests on 2026-11-15:
 - **Offline install** for a site without internet (`deploy/OFFLINE.md`, `deploy/offline/build-bundle.sh`) and a
   **Windows kiosk** (`deploy/kiosk-windows/`) whose scanner agent uses WIA with a button fallback.
 
+## Since 2026-12-11 (on `dev`)
+- **Native Windows server** (`deploy/server-windows/README.md`): the site server is a Windows Server 2022 VM, where
+  Docker Desktop does not run, so `vms.ps1` now installs PostgreSQL 16, the Python API and Caddy as Windows services
+  (WinSW for the API and Caddy) from the offline bundle. Same commands and menu as before. The Docker files stay for
+  the Linux demo. `vms-admin migrate` and `building-layout` added; `check-building` saves the building table layout.
+- Rehearsed on a Windows 11 Pro machine (192.168.55.53) on 2026-12-18, from the real offline bundle: clean install,
+  HTTPS with the local CA from another PC, OCR on a KTP image (same result as Linux), health, backup (manual and the
+  SYSTEM task), restore, report, restart, Kartu Visitor against the mock (SFTP and HTTP images, badge lookup through
+  the kiosk API), services back after a reboot. Found and fixed on the way: `-File` launches cannot create services
+  (error 1783), a second uvicorn worker failed at boot (now one process), and several PowerShell 5.1 argument bugs.
+  The install's questions after the database step were answered by hand in the rehearsal (piped answers do not
+  reach them); on site someone types them.
+
 Tests on 2026-11-28: backend 364 passed, agent 28 passed; ruff and pyright clean; frontend build clean; both e2e
 scripts passed. A three-agent QA pass (backend, browser UI, deploy) found about 30 issues; all fixed except the two the
 owner decided to keep (badge lookup data, no Linux server tools).
@@ -57,9 +70,10 @@ Not tested yet, needs the site or hardware:
 - the real building database and its image server. Surveyed on site 2026-12-11: real formats in the code (area
   `A-0003`, badge `VST-0016`, image paths), read-only DB account works; SFTP fix, HTTP test and our-server setup
   still to do: `deploy/BUILDING-SERVER-RECON.md` "Progress";
-- the Windows scripts on real Windows (PowerShell 5.1), the scheduled tasks included;
+- the native install on Windows **Server 2022** itself (rehearsed on Windows 11 only), and one install typed by hand
+  in a normal console (the rehearsal ran over SSH);
 - the Windows scanner agent on a real D600 Plus (`deploy/kiosk-windows/README.md` §5);
-- the full offline bundle with the server images (only the kiosk parts were built and installed offline).
+- the full offline bundle with the kiosk parts (the server part was built and installed on 2026-12-18).
 
 ## Branches
 | Branch | Use |
@@ -70,7 +84,8 @@ Not tested yet, needs the site or hardware:
 
 ## Next steps
 **Needs the site or the hardware:**
-1. Run `deploy/server-windows/install.cmd` on the real Windows Server (Docker Desktop + WSL2, auto-logon).
+1. Run `deploy/server-windows/install.cmd` from the offline bundle on the site's Windows Server 2022 VM
+   (`deploy/SERVER-2022-CHECKLIST.md`).
 2. Run `deploy/kiosk-linux/install.sh` on a real Ubuntu kiosk.
 3. Do a real card scan on the Plustek D600 Plus, through the agent and the kiosk.
 4. Get a production TLS certificate, or stay on the local CA (`deploy/server-windows/README.md` §5).
