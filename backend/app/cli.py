@@ -84,7 +84,15 @@ def main(argv: list[str] | None = None) -> int:
         r.add_argument("--out", required=True, help="the .xlsx file to write")
     sub.add_parser("check-building", help="test the building-floor VMS connection and show its values (read only)")
     sub.add_parser("building-layout", help="print the building DB's tables and columns as TSV (no rows)")
+    sub.add_parser("migrate", help="bring the database schema to this version (alembic upgrade head)")
     args = parser.parse_args(argv)
+    if args.cmd == "migrate":  # from any folder: the Windows service runs where .env is, not in backend/
+        from alembic import command
+
+        from app.core.schema_guard import alembic_config
+
+        command.upgrade(alembic_config(), "head")
+        return 0
     if args.cmd == "building-layout":  # needs no VMS database
         from app.building.source import table_layout
 

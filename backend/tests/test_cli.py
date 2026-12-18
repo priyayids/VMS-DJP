@@ -26,3 +26,20 @@ def test_cli_create_kiosk_stores_hash_only(db):
     assert token.startswith("kiosk_") and len(token) > 40
     device = db.query(KioskDevice).filter_by(name="Kiosk Lobi").one()
     assert token not in device.token_hash
+
+
+def test_cli_migrate_works_outside_backend(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine, text
+
+    from app.cli import main
+    from app.core.config import get_settings
+    from tests.conftest import recreate_database
+
+    url = recreate_database("vms_cli_migrate")
+    monkeypatch.setattr(get_settings(), "migration_database_url", url)
+    monkeypatch.chdir(tmp_path)  # the Windows service runs in deploy\server-windows, where .env is
+    assert main(["migrate"]) == 0
+    engine = create_engine(url)
+    with engine.connect() as c:
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    engine.dispose()
