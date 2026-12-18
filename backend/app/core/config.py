@@ -31,20 +31,21 @@ class Settings(BaseSettings):
     building_db_url: str | None = None
     building_area_id: str | None = None  # sets_transvisitor.visitor_areaID of the DJP section; unset: not filtered
     building_instansi_id: str | None = None  # visitor_instancID of DJP; unset: not filtered
-    building_badge_prefix: str = "T-"  # the visitor types only the number; mock value until the real one is known
-    # How their stored image values (e.g. /media/webcam/<uuid>.jpeg) become files; `vms-admin check-building` tries
-    # every mode. http: MEDIA_URL + path. file: MEDIA_DIR + path (a read-only share). inline: the column holds the
-    # image itself (base64 or a data: URL). sftp: SFTP_* login, SFTP_DIR on their server + path.
+    building_badge_prefix: str = "VST-"  # printed before the zero-padded number ("VST-0016"); the visitor types "16"
+    # How their stored image values (e.g. dir_uploads/visitor/area_3/webcam/<NAME>-<hex>.png) become files;
+    # `vms-admin check-building` tries every mode. http: MEDIA_URL + path. file: MEDIA_DIR + path (a read-only
+    # share). inline: the column holds the image itself (base64 or a data: URL). sftp: SFTP_* login, SFTP_DIR on
+    # their server + path.
     building_media_mode: Literal["http", "file", "inline", "sftp"] = "http"
     building_media_url: str | None = None  # base URL their image paths are served under, e.g. http://<host>
-    building_media_dir: str | None = None  # file: the folder holding their "media" folder (a read-only share)
+    building_media_dir: str | None = None  # file: their app folder, the one holding dir_uploads (a read-only share)
     building_sftp_host: str | None = None  # empty: the building database host
     building_sftp_port: int = 22
     building_sftp_user: str | None = None
     building_sftp_password: str = ""  # with a key: the key's passphrase, if it has one
     building_sftp_key_path: str | None = None  # private key file (OpenSSH format); empty: password login
     building_sftp_key: str | None = None  # the key itself, as the admin page stores it; wins over the path
-    building_sftp_dir: str = "/"  # the folder holding their "media" folder, on their server
+    building_sftp_dir: str = "/"  # their app folder (holding dir_uploads) on their server
     building_sftp_host_key: str | None = None  # SHA256:... fingerprint check-building shows; empty: not pinned
     # Maintenance reports (docs/operations.md): health checks and server errors are kept this long.
     ops_retention_days: int = 365

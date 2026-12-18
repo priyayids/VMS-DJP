@@ -7,6 +7,7 @@ import io
 import posixpath
 import re
 import socket
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date
@@ -20,15 +21,19 @@ from sqlalchemy.engine import make_url
 from app.building.config import settings
 
 # Badges are handed back and reused: only today's visit that has not checked out belongs to the visitor at the kiosk.
-# shortcut: "not checked out" = the zero date (their column is NOT NULL); check against one real active row.
+# "Not checked out" = the zero date (NOT NULL column), seen on site 2026-12-11. Badges are zero-padded ("VST-0016")
+# but the visitor types "16": the number after the prefix is compared without its leading zeros.
 _ACTIVE_VISIT = """
 SELECT visitor_identitynumber, visitor_fullname, visitor_phone, visitor_company, visitor_imgktp, visitor_imgreal
 FROM sets_transvisitor
-WHERE visitor_numbadge = :badge AND visitor_date = :today AND visitor_checkOut = '0000-00-00 00:00:00'
+WHERE LEFT(visitor_numbadge, :plen) = :prefix
+AND TRIM(LEADING '0' FROM SUBSTRING(visitor_numbadge, :plen + 1)) = :digits
+AND visitor_date = :today AND visitor_checkOut = '0000-00-00 00:00:00'
 {filters}
 ORDER BY visitorID DESC LIMIT 1
 """
-_MEDIA_PATH = re.compile(r"^/?[A-Za-z0-9_/.-]{1,250}$")  # their stored paths, e.g. /media/webcam/<uuid>.jpeg
+# their stored paths carry the visitor's name: "dir_uploads/visitor/area_3/webcam/KHAR'-6b1b74d68808a.png"
+_MEDIA_PATH = re.compile(r"^/?[A-Za-z0-9_/.,'() -]{1,250}$")
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 
 
@@ -64,7 +69,9 @@ def _engine_for(url: str) -> Engine:
 def active_visit(number: str, today: date) -> BuildingVisit | None:
     """Today's open visit on badge <prefix><number> in the DJP section; None when there is none."""
     s = settings()
-    params: dict[str, str | date] = {"badge": f"{s.building_badge_prefix}{number}", "today": today}
+    prefix = s.building_badge_prefix
+    params: dict[str, str | int | date] = {"prefix": prefix, "plen": len(prefix), "digits": number.lstrip("0"),
+                                           "today": today}  # fmt: skip
     filters = ""
     if s.building_area_id:
         filters += " AND visitor_areaID = :area"
@@ -76,7 +83,18 @@ def active_visit(number: str, today: date) -> BuildingVisit | None:
         row = c.execute(text(_ACTIVE_VISIT.format(filters=filters)), params).first()
     if row is None:
         return None
-    return BuildingVisit(*(str(v or "").strip() for v in row))
+    visit = BuildingVisit(*(str(v or "").strip() for v in row))
+    visit.id_card_path = card_path(visit.id_card_path, visit.face_path)
+    return visit
+
+
+def card_path(card: str, face: str) -> str:
+    """Their visitor_imgktp holds only the file name ("-47FLxwMXRJ.jpg"); the file is in the "card" folder beside
+    the face photo's folder: dir_uploads/visitor/area_3/{webcam,card}/ (seen on site 2026-12-11)."""
+    # shortcut: no face path, no folder to borrow; a card setting would be needed if that case shows up
+    if not card or "/" in card or "/" not in face:
+        return card
+    return posixpath.join(posixpath.dirname(posixpath.dirname(face)), "card", card)
 
 
 MEDIA_MODES = ("http", "file", "inline", "sftp")  # VMS_BUILDING_MEDIA_MODE
@@ -104,7 +122,7 @@ def _http(path: str) -> bytes | None:
     if not base:
         return None
     # URLError, HTTPError and timeouts are OSError; ValueError: a URL http.client cannot encode
-    with urllib.request.urlopen(f"{base.rstrip('/')}/{path}", timeout=5) as r:
+    with urllib.request.urlopen(f"{base.rstrip('/')}/{urllib.parse.quote(path)}", timeout=5) as r:
         return r.read(MAX_IMAGE_BYTES + 1)
 
 

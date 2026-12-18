@@ -83,7 +83,7 @@ export interface KioskOptions {
   id_types: (IdTypeOut & { code: IdType })[];
   floors: MasterItem[]; purposes: MasterItem[]; device_types: MasterItem[];
   device_brands: MasterItem[]; seksi_pkl: Ref[]; // Master Data "Seksi PERKASA"
-  building_badge_prefix: string | null; // "Kartu Visitor" offered, e.g. "T-" before the typed number; null: not set up
+  building_badge_prefix: string | null; // "Kartu Visitor" offered, e.g. "VST-" before the typed number; null: not set up
 }
 /** A visitor as the kiosk may show it (pendamping search): masked ID, no contact data. */
 export interface PersonHit { id: number; name: string; id_type_id: number; id_type_name: string; id_number_masked: string; company: string | null }

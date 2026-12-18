@@ -399,7 +399,7 @@ input, textarea { user-select: text; }
 .card-art.paspor::after { inset: 32% 26%; aspect-ratio: 1; border: 3px solid #e6c46a; border-radius: 50%; background: none; height: auto; }
 /* the building's visitor badge: portrait, on a lanyard slot, with its printed number */
 .card-art.badge { width: 72px; margin: 0 39px; border-radius: 10px; background: linear-gradient(var(--navy-700) 0 26%, #fff 26%); border: 2px solid var(--gray-300); }
-.card-art.badge::before { content: "T-11"; left: 0; right: 0; top: auto; bottom: 10px; text-align: center; font-size: 15px; }
+.card-art.badge::before { content: "VST-0016"; left: 0; right: 0; top: auto; bottom: 10px; text-align: center; font-size: 15px; }
 .card-art.badge::after { inset: 8px 26px auto; height: 6px; border-radius: 3px; background: #fff; }
 .confirm-name { margin: 0; font-size: 44px; font-weight: 700; color: var(--navy-800); text-align: center; }
 .badge-entry { display: flex; align-items: center; gap: 16px; }

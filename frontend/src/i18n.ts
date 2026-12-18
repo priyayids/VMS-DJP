@@ -27,7 +27,7 @@ const dict = {
   "badge.title": ["Nomor Kartu Visitor", "Visitor card number"],
   "badge.sub": ["Ketik nomor yang tertera pada kartu dari lobi gedung.", "Type the number printed on the card from the building lobby."],
   "badge.number": ["Nomor kartu", "Card number"],
-  "badge.hint": ["Hanya angkanya. Contoh: kartu T-11, ketik 11.", "Digits only. For card T-11, type 11."],
+  "badge.hint": ["Hanya angkanya, nol di depan boleh dilewati. Contoh: kartu {p}0016, ketik 16.", "Digits only, leading zeros optional. For card {p}0016, type 16."],
   "badge.find": ["Cari data saya", "Find my details"],
   "badge.checking": ["Mencari…", "Searching…"],
   "badge.empty": ["Ketik nomor kartu terlebih dahulu.", "Type the card number first."],

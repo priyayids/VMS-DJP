@@ -121,7 +121,7 @@ export function Badge() {
         </Field>
         <ErrorText code={error} />
       </div>
-      <p className="muted"><Search size={22} /> {t("badge.hint")}</p>
+      <p className="muted"><Search size={22} /> {t("badge.hint", { p: prefix ?? "" })}</p>
     </Shell>
   );
 }

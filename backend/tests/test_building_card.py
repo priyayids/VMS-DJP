@@ -31,9 +31,9 @@ def _png() -> bytes:
 def configured(monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "building_db_url", MOCK.format(user="vms_ro:vms_ro"))
-    monkeypatch.setattr(s, "building_area_id", "1")
+    monkeypatch.setattr(s, "building_area_id", "A-0003")  # as on site
     monkeypatch.setattr(s, "building_instansi_id", None)
-    monkeypatch.setattr(s, "building_badge_prefix", "T-")
+    monkeypatch.setattr(s, "building_badge_prefix", "VST-")
     building._engine_for.cache_clear()
     yield s
     building._engine_for.cache_clear()
@@ -55,6 +55,9 @@ mock_db = pytest.mark.skipif(not _mock_reachable(), reason="mock building DB not
     ("number", "name"),
     [
         ("1", "Budi Santoso"),  # same badge yesterday and in another section: only today's, in ours
+        ("0001", "Budi Santoso"),  # badges are zero-padded (VST-0001): typed with or without the zeros
+        ("11", "Hendra Gunawan"),
+        ("111", None),  # not VST-0011 by a prefix match
         ("3", "Joko Susilo"),  # reused today: the holder now, not the one who left
         ("6", None),  # checked out
         ("9", None),  # yesterday, never checked out
@@ -66,9 +69,31 @@ def test_active_visit_filters(configured, number, name):
     assert (found.name if found else None) == name
 
 
+@pytest.mark.parametrize(
+    ("card", "face", "path"),
+    [
+        ("-47FLxwMXRJ.jpg", "dir_uploads/visitor/area_3/webcam/LUIS STEVEN-6b1b.png",
+         "dir_uploads/visitor/area_3/card/-47FLxwMXRJ.jpg"),  # as on site: the card file name only
+        ("dir_uploads/x/card/a.jpg", "dir_uploads/x/webcam/b.png", "dir_uploads/x/card/a.jpg"),  # a path stays
+        ("-47FLxwMXRJ.jpg", "", "-47FLxwMXRJ.jpg"),  # no face folder to borrow: unchanged, then not found
+        ("", "dir_uploads/visitor/area_3/webcam/b.png", ""),
+    ],
+)  # fmt: skip
+def test_card_file_name_gets_the_card_folder(card, face, path):
+    assert building.card_path(card, face) == path
+
+
+@mock_db
+def test_the_card_found_is_fetchable(configured, monkeypatch):
+    monkeypatch.setattr(configured, "building_media_url", "http://127.0.0.1:58080")  # the mock web server
+    found = building.active_visit("1", clock.today())
+    assert found.id_card_path == "dir_uploads/visitor/area_3/card/MOCK KTP-47FLxwMXRJ.jpeg"
+    assert building.fetch_image(found.id_card_path, "http") and building.fetch_image(found.face_path, "http")
+
+
 @mock_db
 def test_instansi_filter(configured, monkeypatch):
-    monkeypatch.setattr(configured, "building_instansi_id", "2")  # Dewi (T-5) visits instansi 2, Budi (T-1) does not
+    monkeypatch.setattr(configured, "building_instansi_id", "2")  # Dewi (VST-0005) visits 2, Budi does not
     assert building.active_visit("1", clock.today()) is None
     found = building.active_visit("5", clock.today())
     assert found is not None and found.name == "Dewi Lestari"
@@ -82,7 +107,7 @@ def test_sessions_are_read_only_even_with_write_rights(configured, monkeypatch):
         c.execute(text("DELETE FROM sets_transvisitor WHERE visitorID = -1"))
 
 
-@pytest.mark.parametrize("path", ["http://evil/x.jpg", "../../etc/passwd", "/media/a b.jpg", ""])
+@pytest.mark.parametrize("path", ["http://evil/x.jpg", "../../etc/passwd", "dir_uploads/a\\b.jpg", ""])
 def test_fetch_image_refuses_other_hosts_and_odd_paths(monkeypatch, path):
     monkeypatch.setattr(get_settings(), "building_media_url", "http://building.local")
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: pytest.fail("must not fetch"))
@@ -120,7 +145,7 @@ def test_unknown_badge(client, kiosk, monkeypatch):
     assert r.status_code == 404 and r.json()["detail"] == "badge_not_found"
 
 
-@pytest.mark.parametrize("number", ["T-11", "", "1234567", "1 1"])
+@pytest.mark.parametrize("number", ["VST-11", "", "1234567", "1 1"])
 def test_only_digits_are_accepted(client, kiosk, number):
     assert client.post("/api/v1/kiosk/building-card", json={"number": number}, headers=kiosk[1]).status_code == 422
 
@@ -213,7 +238,7 @@ def test_misses_are_logged_and_the_lobby_name_is_what_is_confirmed(client, db, k
     stub(monkeypatch, None)
     client.post("/api/v1/kiosk/building-card", json={"number": "99"}, headers=kiosk[1])
     miss = db.query(AuditEvent).filter_by(action="KIOSK_BUILDING_LOOKUP").one()
-    assert miss.detail == {"badge": "T-99", "found": False}
+    assert miss.detail == {"badge": "VST-99", "found": False}
     make_visitor(db, id_number=NIK, name="NAMA KAMI")
     stub(monkeypatch, visit_of(), _png())
     card = client.post("/api/v1/kiosk/building-card", json={"number": "1"}, headers=kiosk[1]).json()
@@ -314,11 +339,11 @@ def test_check_building_without_url(monkeypatch):
 
 @mock_db
 def test_check_building_reports_values_and_rights(configured, monkeypatch):
-    steps = {what: (passed, detail) for passed, what, detail in building.diagnose(TODAY)}
+    steps = {what: (passed, detail) for passed, what, detail in building.diagnose(clock.today())}
     assert steps["Login"][0] and steps["Account rights"] == (True, "SELECT only")
-    assert "area 1 / instansi 1" in steps["Visits today"][1] and "T-11" in steps["Badge numbers today"][1]
+    assert "area A-0003 / instansi 1" in steps["Visits today"][1] and "VST-0001" in steps["Badge numbers today"][1]
     assert "Budi" not in str(steps)  # codes and counts only, never a visitor's name
     monkeypatch.setattr(configured, "building_db_url", MOCK.format(user="root:root"))
     building._engine_for.cache_clear()
-    rights = {what: (passed, detail) for passed, what, detail in building.diagnose(TODAY)}["Account rights"]
+    rights = {what: (passed, detail) for passed, what, detail in building.diagnose(clock.today())}["Account rights"]
     assert rights[0] is False and "ALL PRIVILEGES" in rights[1]

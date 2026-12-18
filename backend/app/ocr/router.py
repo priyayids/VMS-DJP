@@ -221,7 +221,7 @@ def _pending(
 
 
 class BuildingCardIn(BaseModel):
-    number: str = Field(pattern=r"^[0-9]{1,6}$")  # the digits after the badge prefix ("T-"), as printed on the card
+    number: str = Field(pattern=r"^[0-9]{1,6}$")  # the digits after the badge prefix ("VST-"), leading zeros optional
 
 
 class BuildingCardOut(BaseModel):
