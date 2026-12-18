@@ -1,6 +1,7 @@
 # VMS_SITE_ADDRESS: the names/IPs kiosks and desk PCs use, e.g. "vms.djp.local, 10.10.1.20".
 # `tls internal` = Caddy's own local CA (install its root on kiosk/desk PCs, see deploy/README.md).
 # For a real certificate replace it with:  tls /certs/vms.crt /certs/vms.key
+# The defaults are the Docker paths (Linux demo); vms.ps1 sets VMS_API_UPSTREAM, VMS_WEB_ROOT and VMS_CA_DIR on Windows.
 {
 	# Browsers send no server name (SNI) when they open an IP address; without this Caddy cannot pick a certificate.
 	# shortcut: one IP gets a certificate for SNI-less clients; list a second IP here if kiosks use two.
@@ -27,18 +28,18 @@
 
 	# Public root of the local CA, so kiosk and desk PCs can fetch and trust it (a root certificate is not secret).
 	handle /vms-root.crt {
-		root * /data/caddy/pki/authorities/local
+		root * {$VMS_CA_DIR:/data/caddy/pki/authorities/local}
 		rewrite * /root.crt
 		file_server
 	}
 
 	# Only /api reaches FastAPI: its /docs and /openapi.json stay internal.
 	handle /api/* {
-		reverse_proxy api:8000
+		reverse_proxy {$VMS_API_UPSTREAM:api:8000}
 	}
 
 	handle {
-		root * /srv
+		root * {$VMS_WEB_ROOT:/srv}
 		try_files {path} /index.html
 		file_server
 	}

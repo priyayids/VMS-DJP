@@ -1,29 +1,31 @@
 <#
 .SYNOPSIS
-  DJP VMS server control (Windows Server + Docker with Linux containers).
+  DJP VMS server control (Windows Server, native: PostgreSQL, Python API and Caddy as Windows services).
 
 .DESCRIPTION
-  install    First install or update: .env with generated secrets, build, start, admin user, kiosk token,
-             scheduled tasks (start at boot, monthly backup). Safe to run again.
-  start      Start the stack (waits for Docker).
-  stop       Stop the stack. Data is kept.
+  install    First install or update from the offline bundle: runtime, .env with generated secrets, database,
+             services (start at boot, restart on failure), admin user, kiosk token, monthly backup task.
+             Safe to run again.
+  start      Start the services (database, schema update, API, web).
+  stop       Stop the services. Data is kept.
   restart    Stop, then start.
-  status     Containers, API version, scheduled tasks, last backups.
+  status     Services, API version, backup task, last backups.
   menu       Numbered menu of the commands below (tools.cmd opens it with a double-click).
   health     Status plus disk, database size, last backup age, last health check, errors in 24 h, kiosks.
-  logs       Follow the raw logs. Optional service name: api, web, db.
+  logs       Follow a service log: api (default), web, db.
   live       Follow the API log as readable lines (local time, status, path, duration, request ID).
   errors     Follow only API errors (server errors and failed requests with status 5xx).
   save-logs  Save the last hours of all logs to logs\export\ for a ticket: .\vms.ps1 save-logs 24
   building-setup  Set the Kartu Visitor connection in .env (then the admin page is read only), restart, test.
-  check-building  Test that connection and list the values it sees (areas, instansi, badge numbers).
+  check-building  Test that connection, list the values it sees (areas, instansi, badge numbers) and save their
+             table layout to reports\.
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the daily task) it only runs when this month has no monthly backup yet.
   restore    Restore a backup folder: .\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly
   add-kiosk  Create a kiosk token: .\vms.ps1 add-kiosk "Kiosk Lobi 2"
   report     Monthly maintenance report (PM/CM) as Excel in reports\: .\vms.ps1 report 2026-11 (default: last month)
   security-report  Monthly security report as Excel in reports\: .\vms.ps1 security-report 2026-11
-  uninstall  Remove the scheduled tasks and stop the stack. Data volumes and backups stay.
+  uninstall  Remove the services, firewall rule and backup task. Data and backups stay.
 
 .EXAMPLE
   .\vms.ps1 install
@@ -40,9 +42,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$env:COMPOSE_PROJECT_NAME = 'djp-vms'
-$TaskStart = 'DJP VMS - Start at boot'
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$Offline = Join-Path $PSScriptRoot 'offline'   # deploy/offline/build-bundle.sh puts the Windows downloads here
+$Runtime = Join-Path $PSScriptRoot 'runtime'   # install unpacks them here
+$Python = Join-Path $Runtime 'python\tools\python.exe'
+$PgBin = Join-Path $Runtime 'pg\pgsql\bin'
+$Services = Join-Path $Runtime 'services'
+$DbSvc = 'djp-vms-db'; $ApiSvc = 'djp-vms-api'; $WebSvc = 'djp-vms-web'
 $TaskBackup = 'DJP VMS - Monthly backup'
+$FirewallRule = 'DJP VMS web (80, 443)'
 $LogDir = Join-Path $PSScriptRoot 'logs'
 
 function Say([string]$m) { Write-Host "==> $m" -ForegroundColor Cyan; Log $m }
@@ -57,20 +65,22 @@ function Log([string]$m) {
     Add-Content -Encoding UTF8 (Join-Path $LogDir 'vms.log') "$(Get-Date -Format s) [$Command] $m"
 }
 
-# docker compose with an exit-code check (PowerShell does not stop on native command failures).
-# 'Continue' here: docker prints progress on stderr, and Windows PowerShell 5.1 turns that into terminating errors
-# when stderr is redirected (the scheduled tasks log to task.log). The exit code is what decides.
-function Dc {
+# A native program with an exit-code check (PowerShell does not stop on native command failures). 'Continue':
+# Windows PowerShell 5.1 turns stderr output into terminating errors when stderr is redirected (the backup task logs
+# to task.log). The exit code is what decides. No param block: PowerShell would match an argument like -E (initdb)
+# to a parameter name it abbreviates.
+function Run {
+    $exe = $args[0]; $rest = @($args | Select-Object -Skip 1)   # @(): one argument stays a list, not its letters
     $ErrorActionPreference = 'Continue'
-    & docker compose @args
-    if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') failed (exit $LASTEXITCODE)" }
+    # Empty stdin: a program must not take the keystrokes (or piped answers) meant for install's own questions.
+    $null | & $exe @rest
+    if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) $($rest -join ' ') failed (exit $LASTEXITCODE)" }
 }
 
-# Binary-safe redirection goes through cmd.exe: PowerShell 5 re-encodes native output piped to a file.
-function Cmd([string]$line) {
-    $ErrorActionPreference = 'Continue'  # see Dc
-    cmd.exe /c $line
-    if ($LASTEXITCODE -ne 0) { throw "failed (exit $LASTEXITCODE): $line" }
+# The backend runs from the bundle's source folder; it reads .env from this folder (the working directory).
+function VmsAdmin {
+    $env:PYTHONPATH = Join-Path $Repo 'backend'
+    Run $Python -m app.cli @args
 }
 
 function EnvValue([string]$key, [string]$default = '') {
@@ -81,23 +91,36 @@ function EnvValue([string]$key, [string]$default = '') {
     return $default
 }
 
+function Set-EnvValue([string]$key, [string]$value) {
+    $lines = @(Get-Content .env)
+    $found = $false
+    $lines = $lines | ForEach-Object { if ($_ -match "^\s*$key\s*=") { $found = $true; "$key=$value" } else { $_ } }
+    if (-not $found) { $lines += "$key=$value" }
+    Set-Content -Path .env -Value $lines -Encoding ASCII
+}
+
+function DataDir { return EnvValue 'DATA_DIR' 'C:\VMS-Data' }
+function BackupRoot { return EnvValue 'VMS_BACKUP_DIR' 'C:\VMS-Backups' }
+
+# psql/pg_dump as the schema owner, over localhost.
+function Pg {
+    $tool = $args[0]; $rest = @($args | Select-Object -Skip 1)   # no param block, see Run
+    $env:PGPASSWORD = EnvValue 'VMS_DB_MIGRATION_PASSWORD'
+    try { Run (Join-Path $PgBin "$tool.exe") -h 127.0.0.1 -p (EnvValue 'VMS_DB_PORT' '5432') -U vms @rest }
+    finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+}
+# SQL through a file: PowerShell 5 mangles quotes in native command arguments, and stdin piped into a function does
+# not reach the program it runs.
+function Sql([string]$sql, [string]$db = 'vms') {
+    $f = [IO.Path]::GetTempFileName()
+    try { Set-Content $f $sql -Encoding UTF8; return Pg psql -d $db -At -v ON_ERROR_STOP=1 -f $f }
+    finally { Remove-Item $f -Force -ErrorAction SilentlyContinue }
+}
+
 function Assert-Admin {
     $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         Fail 'Run this as Administrator (right-click install.cmd > Run as administrator).'
-    }
-}
-
-function Wait-Docker([int]$Seconds = 300) {
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    $launched = $false
-    while ($true) {
-        cmd.exe /c 'docker info >nul 2>&1'
-        if ($LASTEXITCODE -eq 0) { return }
-        $desktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
-        if (-not $launched -and (Test-Path $desktop)) { Say 'Starting Docker Desktop'; Start-Process $desktop; $launched = $true }
-        if ((Get-Date) -gt $deadline) { Fail "Docker is not running after $Seconds s. Start Docker and try again." }
-        Start-Sleep -Seconds 5
     }
 }
 
@@ -119,21 +142,23 @@ function Read-Password([string]$prompt) {
     }
 }
 
-# Secrets and backups hold personal data: only Administrators, SYSTEM and the named accounts may read them. The
-# current user is always included: under UAC an unelevated window (start.cmd) does not count as Administrators.
+# Secrets, data and backups hold personal data: only Administrators, SYSTEM and the named accounts may read them.
+# The current user is always included: under UAC an unelevated window (start.cmd) does not count as Administrators.
 function Lock-Path([string]$path, [string[]]$users = @()) {
     $inherit = $(if (Test-Path $path -PathType Container) { '(OI)(CI)' } else { '' })
-    $grants = @("*S-1-5-32-544:${inherit}F", "*S-1-5-18:${inherit}F", "$env:USERDOMAIN\$($env:USERNAME):${inherit}F")
+    # By SID: over SSH or in a task, USERDOMAIN can name a workgroup that icacls cannot resolve.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $grants = @("*S-1-5-32-544:${inherit}F", "*S-1-5-18:${inherit}F", "*${me}:${inherit}F")
     $grants += $users | Where-Object { $_ } | ForEach-Object { "${_}:${inherit}F" }
     & icacls $path /inheritance:r /grant:r @grants | Out-Null
     if ($LASTEXITCODE -ne 0) { Warn "could not restrict access to $path" }
 }
 
+# The address on the adapter with the default gateway: a server with several adapters lists others first.
 function Default-IP {
-    $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' -and $_.InterfaceAlias -notmatch 'vEthernet|WSL|Loopback|docker' } |
+    $cfg = Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } |
         Select-Object -First 1
-    if ($ip) { return $ip.IPAddress } else { return 'localhost' }
+    if ($cfg) { return @($cfg.IPv4Address)[0].IPAddress } else { return 'localhost' }
 }
 
 function New-EnvFile {
@@ -143,21 +168,23 @@ function New-EnvFile {
     Write-Host 'The HTTPS certificate covers exactly these names. Example: vms.djp.local, 10.10.1.20'
     $site = Read-Host "Server address [$ip]"
     if (-not $site) { $site = $ip }
-    $backup = Read-Host 'Backup folder [C:\VMS-Backups]'
-    if (-not $backup) { $backup = 'C:\VMS-Backups' }
+    $drive = $(if (Test-Path 'D:\') { 'D:' } else { 'C:' })
+    $data = Read-Host "Data folder (database, ID images, photos) [$drive\VMS-Data]"
+    if (-not $data) { $data = "$drive\VMS-Data" }
+    $backup = Read-Host "Backup folder [$drive\VMS-Backups]"
+    if (-not $backup) { $backup = "$drive\VMS-Backups" }
     $names = @($site.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $ips = @($names | Where-Object { $_ -match '^\d+(\.\d+){3}$' })
-    $sni = $(if ($ips.Count) { $ips[0] } else { $names[0] })
-    $version = (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
     $values = @{
-        VMS_VERSION = $(if ($version) { $version.Trim() } else { '0.3.0' })
         VMS_SITE_ADDRESS = $site
-        VMS_DEFAULT_SNI = $sni
+        VMS_DEFAULT_SNI = $(if ($ips.Count) { $ips[0] } else { $names[0] })
+        DATA_DIR = $data
+        VMS_MEDIA_DIR = Join-Path $data 'media'
         VMS_JWT_SECRET = New-Secret
         VMS_SETTINGS_KEY = New-Secret
-        POSTGRES_PASSWORD = New-Secret
-        VMS_APP_DB_PASSWORD = New-Secret
-        BACKUP_DIR = $backup
+        VMS_DB_PASSWORD = New-Secret
+        VMS_DB_MIGRATION_PASSWORD = New-Secret
+        VMS_BACKUP_DIR = $backup
     }
     $lines = Get-Content .env.example | ForEach-Object {
         $line = $_
@@ -169,28 +196,224 @@ function New-EnvFile {
     Say '.env created with new secrets'
 }
 
-function Get-CaRoot {
-    $out = Join-Path $PSScriptRoot 'vms-root.crt'
-    for ($i = 0; $i -lt 30; $i++) {
-        cmd.exe /c 'docker compose cp web:/data/caddy/pki/authorities/local/root.crt vms-root.crt >nul 2>&1'
-        if ($LASTEXITCODE -eq 0) {
-            $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($out)
-            $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)
-            return [pscustomobject]@{ Path = $out; Sha256 = [BitConverter]::ToString($hash).Replace('-', '') }
-        }
-        Start-Sleep -Seconds 2
-    }
-    return $null
+# The install of a previous release, found through the API service: its .env holds the database passwords.
+function Old-Install {
+    $svc = Get-CimInstance Win32_Service -Filter "Name='$ApiSvc'" -ErrorAction SilentlyContinue
+    if (-not $svc) { return $null }
+    $exe = $svc.PathName.Trim('"')   # <old folder>\runtime\services\djp-vms-api.exe
+    $dir = Split-Path (Split-Path (Split-Path $exe))
+    if ($dir -eq $PSScriptRoot) { return $null }
+    return $dir
 }
 
-function Admin-Exists([string]$username) {
-    $n = & docker compose exec -T db psql -U vms -d vms -Atc "select count(*) from app_user where username = '$username'"
-    return ($LASTEXITCODE -eq 0 -and "$n".Trim() -ne '0')
+# --- Runtime: unpacked from the offline bundle -------------------------------------------------------------------
+function Need([string]$pattern) {
+    $f = Get-ChildItem $Offline -Filter $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $f) { Fail "offline\$pattern is missing: install from the offline bundle (deploy/OFFLINE.md)" }
+    return $f.FullName
+}
+
+# tar.exe (built into Windows) reads zip and nupkg files and is much faster than Expand-Archive.
+function Unpack([string]$archive, [string]$dir, [string[]]$extra = @()) {
+    $mark = Join-Path $dir '.unpacked-from'
+    if ((Test-Path $mark) -and ((Get-Content $mark) -eq (Split-Path $archive -Leaf))) { return }
+    if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Say "Unpacking $(Split-Path $archive -Leaf)"
+    Run tar.exe -xf $archive -C $dir @extra
+    Set-Content $mark (Split-Path $archive -Leaf)
+}
+
+function Install-Runtime {
+    $vc = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction SilentlyContinue
+    if (-not ($vc -and $vc.Installed)) {
+        Say 'Installing the Visual C++ runtime (PostgreSQL and the OCR need it)'
+        $p = Start-Process (Need 'vc_redist.x64.exe') -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
+        if ($p.ExitCode -notin 0, 1638, 3010) { Fail "Visual C++ runtime setup failed (exit $($p.ExitCode))" }
+    }
+    # The zip also holds pgAdmin, StackBuilder and debug symbols: the server needs none of them.
+    Unpack (Need 'postgresql-*-windows-x64-binaries.zip') (Join-Path $Runtime 'pg') `
+        @('--exclude', 'pgsql/pgAdmin 4', '--exclude', 'pgsql/StackBuilder', '--exclude', 'pgsql/symbols', '--exclude', 'pgsql/doc')
+    Unpack (Need 'python-*.nupkg') (Join-Path $Runtime 'python')
+    Unpack (Need 'caddy_*_windows_amd64.zip') (Join-Path $Runtime 'caddy')
+    if (-not (Test-Path (Join-Path $Offline 'web\index.html'))) { Fail 'offline\web (the built web app) is missing from the bundle.' }
+
+    Say 'Installing the API packages'
+    $ErrorActionPreference = 'Continue'
+    & $Python -m pip --version 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Run $Python -m ensurepip --default-pip }
+    $ErrorActionPreference = 'Stop'
+    Run $Python -m pip install --quiet --no-index --no-warn-script-location --disable-pip-version-check `
+        --find-links (Join-Path $Offline 'wheels') -r (Need 'requirements-windows.txt')
+    # The OCR loads onnxruntime and OpenCV: a missing Visual C++ runtime shows up here, not at the first scan.
+    Run $Python -c 'import rapidocr_onnxruntime, psycopg, paramiko'
+}
+
+# --- Database -----------------------------------------------------------------------------------------------------
+function Init-Database {
+    $pgdata = Join-Path (DataDir) 'pgdata'
+    if (Test-Path (Join-Path $pgdata 'PG_VERSION')) { return }
+    New-Item -ItemType Directory -Force (DataDir) | Out-Null
+    Lock-Path (DataDir) @('*S-1-5-20')   # NetworkService runs PostgreSQL
+    Say "Creating the database in $pgdata"
+    $pw = Join-Path (DataDir) 'initdb.pw'
+    Set-Content $pw (EnvValue 'VMS_DB_MIGRATION_PASSWORD') -Encoding ASCII -NoNewline
+    # C collation, as the Linux image had (musl): names sort the same after a move.
+    try { Run (Join-Path $PgBin 'initdb.exe') -D $pgdata -U vms "--pwfile=$pw" -E UTF8 --locale=C -A scram-sha-256 }
+    finally { Remove-Item $pw -Force -ErrorAction SilentlyContinue }
+    # localhost only (initdb's default); logs kept 7 days in pgdata\log.
+    Add-Content (Join-Path $pgdata 'postgresql.conf') @"
+
+# DJP VMS
+listen_addresses = 'localhost'
+port = $(EnvValue 'VMS_DB_PORT' '5432')
+logging_collector = on
+log_filename = 'postgresql-%a.log'
+log_truncate_on_rotation = on
+log_timezone = 'Asia/Jakarta'
+timezone = 'Asia/Jakarta'
+"@
+    $script:NewDatabase = $true
+}
+
+function Register-Database {
+    if (Get-Service $DbSvc -ErrorAction SilentlyContinue) {
+        $path = (Get-CimInstance Win32_Service -Filter "Name='$DbSvc'").PathName
+        if ($path -like "*$PgBin*") { return }
+        Run sc.exe delete $DbSvc   # registered by an older install folder
+        Start-Sleep -Seconds 2
+    }
+    # The command line `pg_ctl register` would write; register itself fails here with error 1783 (seen on Windows 11).
+    $bin = "`"$(Join-Path $PgBin 'pg_ctl.exe')`" runservice -N `"$DbSvc`" -D `"$(Join-Path (DataDir) 'pgdata')`" -w"
+    New-Service -Name $DbSvc -BinaryPathName $bin -DisplayName 'DJP VMS database (PostgreSQL)' -StartupType Automatic | Out-Null
+    # NetworkService, not LocalSystem: the database needs no more rights.
+    $r = Get-CimInstance Win32_Service -Filter "Name='$DbSvc'" |
+        Invoke-CimMethod -MethodName Change -Arguments @{ StartName = 'NT AUTHORITY\NetworkService'; StartPassword = '' }
+    if ($r.ReturnValue -ne 0) { Fail "Could not set the database service account (Win32_Service.Change $($r.ReturnValue))" }
+    Run sc.exe failure $DbSvc reset= 3600 actions= restart/10000/restart/10000/restart/60000
+}
+
+function Wait-Database([int]$Seconds = 60) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        & (Join-Path $PgBin 'pg_isready.exe') -h 127.0.0.1 -p (EnvValue 'VMS_DB_PORT' '5432') -q
+        if ($LASTEXITCODE -eq 0) { return }
+        if ((Get-Date) -gt $deadline) { Fail "The database does not answer after $Seconds s: see $(DataDir)\pgdata\log" }
+        Start-Sleep -Seconds 1
+    }
+}
+
+function Create-AppRole {
+    # initdb makes only the postgres database (the Docker image also made vms)
+    $exists = Sql "select count(*) from pg_database where datname = 'vms'" 'postgres'
+    if ("$exists".Trim() -eq '0') { Pg createdb vms }
+    # The API connects as vms_app: no UPDATE/DELETE on the audit log (granted by the migrations).
+    $pw = EnvValue 'VMS_DB_PASSWORD'
+    Sql "DO `$`$BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'vms_app') THEN CREATE ROLE vms_app LOGIN; END IF; END`$`$; ALTER ROLE vms_app PASSWORD '$pw';" | Out-Null
+}
+
+# --- Services -----------------------------------------------------------------------------------------------------
+# WinSW (offline\WinSW-x64.exe) runs a program as a Windows service: one renamed copy per service, with an XML file
+# of the same name beside it. Started at boot, restarted when it stops, its output rolled at 10 MB x 10 files.
+function Register-WinSW([string]$id, [string]$name, [string]$exe, [string]$arguments, [hashtable]$envs, [string]$depend) {
+    New-Item -ItemType Directory -Force $Services | Out-Null
+    $wrapper = Join-Path $Services "$id.exe"
+    if (Get-Service $id -ErrorAction SilentlyContinue) {
+        Stop-Service $id -Force -ErrorAction SilentlyContinue
+        $old = (Get-CimInstance Win32_Service -Filter "Name='$id'").PathName.Trim('"')
+        & $old uninstall | Out-Null
+        if ($LASTEXITCODE) { Run sc.exe delete $id }
+        Start-Sleep -Seconds 2
+    }
+    Copy-Item (Need 'WinSW-x64.exe') $wrapper -Force
+    $esc = { param($s) [Security.SecurityElement]::Escape($s) }
+    $envXml = ($envs.GetEnumerator() | Sort-Object Name | ForEach-Object { "  <env name=`"$($_.Name)`" value=`"$(& $esc $_.Value)`"/>" }) -join "`r`n"
+    $dependXml = $(if ($depend) { "  <depend>$depend</depend>" } else { '' })
+    Set-Content -Encoding UTF8 (Join-Path $Services "$id.xml") @"
+<service>
+  <id>$id</id>
+  <name>$name</name>
+  <description>$name. Control: deploy\server-windows\vms.ps1</description>
+  <executable>$(& $esc $exe)</executable>
+  <arguments>$(& $esc $arguments)</arguments>
+  <workingdirectory>$(& $esc $PSScriptRoot)</workingdirectory>
+$envXml
+$dependXml
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+  <logpath>$(& $esc $LogDir)</logpath>
+  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>10</keepFiles></log>
+</service>
+"@
+    Run $wrapper install
+}
+
+function Register-Services {
+    $backend = Join-Path $Repo 'backend'
+    $data = DataDir
+    # Behind Caddy on the same server: the API listens on localhost only and trusts Caddy's X-Forwarded-* headers.
+    # One process: a second uvicorn worker on Windows failed to share the socket at boot (WinError 10022). Scans run in
+    # its thread pool, which is enough for a few kiosks.
+    Register-WinSW $ApiSvc 'DJP VMS API' $Python `
+        '-m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1' `
+        @{ PYTHONPATH = $backend; PYTHONUNBUFFERED = '1' } $DbSvc
+    # Forward slashes: Caddyfile values; Windows accepts them in paths.
+    $fwd = { param($p) $p.Replace('\', '/') }
+    Register-WinSW $WebSvc 'DJP VMS web (Caddy)' (Join-Path $Runtime 'caddy\caddy.exe') `
+        "run --config `"$(Join-Path $PSScriptRoot 'Caddyfile')`" --adapter caddyfile" `
+        @{
+            VMS_SITE_ADDRESS = EnvValue 'VMS_SITE_ADDRESS' 'localhost'
+            VMS_DEFAULT_SNI = EnvValue 'VMS_DEFAULT_SNI' 'localhost'
+            VMS_API_UPSTREAM = '127.0.0.1:8000'
+            VMS_WEB_ROOT = & $fwd (Join-Path $Offline 'web')
+            XDG_DATA_HOME = & $fwd $data   # Caddy keeps its local CA in <data>\caddy: back it up
+            VMS_CA_DIR = & $fwd (Join-Path $data 'caddy\pki\authorities\local')
+        } $ApiSvc
+    if (-not (Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Protocol TCP -LocalPort 80, 443 -Action Allow | Out-Null
+    }
+    Say 'Services registered: start at boot, restart on failure'
+}
+
+function Wait-Api([int]$Seconds = 120) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        try { return (Invoke-RestMethod 'http://127.0.0.1:8000/api/version' -TimeoutSec 3) } catch { }
+        if ((Get-Date) -gt $deadline) { Fail "The API does not answer after $Seconds s: see $LogDir\$ApiSvc.err.log" }
+        Start-Sleep -Seconds 2
+    }
+}
+
+function Start-Stack {
+    Start-Service $DbSvc
+    Wait-Database
+    # Brings the schema to this version's head; the API refuses to start on an older schema.
+    Say 'Updating the database schema'
+    VmsAdmin migrate
+    Start-Service $ApiSvc
+    $v = Wait-Api
+    Start-Service $WebSvc
+    Say "DJP VMS is running (version $($v.version))"
+}
+
+function Stop-Stack {
+    foreach ($s in $WebSvc, $ApiSvc, $DbSvc) { if (Get-Service $s -ErrorAction SilentlyContinue) { Stop-Service $s -Force } }
+    Say 'DJP VMS stopped (data kept)'
+}
+
+function Get-CaRoot {
+    $crt = Join-Path (DataDir) 'caddy\pki\authorities\local\root.crt'
+    for ($i = 0; $i -lt 30 -and -not (Test-Path $crt); $i++) { Start-Sleep -Seconds 2 }
+    if (-not (Test-Path $crt)) { return $null }
+    $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($crt)
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)
+    return [pscustomobject]@{ Path = $crt; Sha256 = [BitConverter]::ToString($hash).Replace('-', '') }
 }
 
 function New-KioskToken([string]$name) {
-    $out = & docker compose exec -T api vms-admin create-kiosk --name $name
-    if ($LASTEXITCODE -ne 0) { throw 'create-kiosk failed' }
+    $out = VmsAdmin create-kiosk --name $name
     $token = ([regex]::Match("$out", 'kiosk_[A-Za-z0-9_-]+')).Value
     Write-Host ''
     Write-Host "Kiosk token for '$name' (shown once; the kiosk installer asks for it):" -ForegroundColor Green
@@ -198,108 +421,71 @@ function New-KioskToken([string]$name) {
     Log "kiosk token created for '$name'"
 }
 
-function Register-Tasks {
+# Task Scheduler cmdlets have no monthly trigger: run daily, and `backup -IfDue` acts once per month. This also
+# catches up when the server was off on the 1st. SYSTEM reads .env and writes the backup folder.
+function Register-BackupTask {
     $script = Join-Path $PSScriptRoot 'vms.ps1'
     $taskLog = Join-Path $LogDir 'task.log'
-    function Action([string]$a) {
-        New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $PSScriptRoot `
-            -Argument "/c powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$script`" $a >> `"$taskLog`" 2>&1"
-    }
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $PSScriptRoot `
+        -Argument "/c powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"& '$script' backup -IfDue; exit `$LASTEXITCODE`" >> `"$taskLog`" 2>&1"
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit (New-TimeSpan -Hours 3) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 10)
-    # Task Scheduler cmdlets have no monthly trigger: run daily, and `backup -IfDue` acts once per month. This also
-    # catches up when the server was off on the 1st.
-    $daily = New-ScheduledTaskTrigger -Daily -At '02:00'
-    $me = "$env:USERDOMAIN\$env:USERNAME"
-    Write-Host ''
-    if (Test-Path (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')) {
-        # Docker Desktop only runs inside a logged-on session, so the tasks run in that session (at logon), not at boot.
-        Write-Host "Docker Desktop runs only while $me is logged on: enable Windows auto-logon for this account." -ForegroundColor Yellow
-        $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Highest
-        $start = New-ScheduledTaskTrigger -AtLogOn -User $me
-        $start.Delay = 'PT1M'
-        Register-ScheduledTask -TaskName $TaskStart -Action (Action 'start') -Trigger $start -Settings $settings `
-            -Principal $principal -Description 'Starts the DJP VMS Docker stack after logon (Docker Desktop).' -Force | Out-Null
-        Register-ScheduledTask -TaskName $TaskBackup -Action (Action 'backup -IfDue') -Trigger $daily -Settings $settings `
-            -Principal $principal -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
-        $user = $me
-    } else {
-        # Docker Engine as a Windows service: the tasks run at boot, also when nobody is logged on.
-        $cred = Get-Credential -UserName $me -Message 'Windows account for the DJP VMS tasks (must be allowed to use Docker)'
-        if (-not $cred) { Warn 'No account given: scheduled tasks were NOT registered. Run install again to add them.'; return }
-        $user = $cred.UserName
-        $pw = $cred.GetNetworkCredential().Password
-        $boot = New-ScheduledTaskTrigger -AtStartup
-        $boot.Delay = 'PT1M'
-        Register-ScheduledTask -TaskName $TaskStart -Action (Action 'start') -Trigger $boot -Settings $settings `
-            -User $user -Password $pw -RunLevel Highest -Description 'Starts the DJP VMS Docker stack after boot.' -Force | Out-Null
-        Register-ScheduledTask -TaskName $TaskBackup -Action (Action 'backup -IfDue') -Trigger $daily -Settings $settings `
-            -User $user -Password $pw -RunLevel Highest -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
-    }
-    # The task account reads .env and writes backups.
-    Lock-Path .env @($user)
-    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName $TaskBackup -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At '02:00') `
+        -Settings $settings -Principal $principal -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
+    $root = BackupRoot
     New-Item -ItemType Directory -Force $root | Out-Null
-    Lock-Path $root @($user)
-    # Logs hold IP addresses and request paths (save-logs): administrators and the task account only.
+    Lock-Path $root
+    # Logs hold IP addresses and request paths (save-logs): administrators and SYSTEM only.
     New-Item -ItemType Directory -Force $LogDir | Out-Null
-    Lock-Path $LogDir @($user)
-    Say "Scheduled tasks registered for ${user}: '$TaskStart', '$TaskBackup' (daily 02:00, once per month)"
+    Lock-Path $LogDir
+    Say "Backup task registered: '$TaskBackup' (daily 02:00, once per month)"
 }
 
 function Install {
     Assert-Admin
-    Say 'Checking Docker'
-    Wait-Docker
-    $osType = (& docker info --format '{{.OSType}}').Trim()
-    if ($osType -ne 'linux') { Fail "Docker runs $osType containers. Switch Docker to Linux containers (WSL2) first." }
-
     if (Test-Path .env) {
         Say '.env exists, keeping it'
-    } elseif (Test-Path ..\.env) {
-        Copy-Item ..\.env .env; Lock-Path .env; Say 'Copied .env from the old deploy\ folder'
+    } elseif ($old = Old-Install) {
+        if (-not (Test-Path "$old\.env")) { Fail "The previous install in $old has no .env: put it back (its passwords match the database), then run install again." }
+        Copy-Item "$old\.env" .env; Lock-Path .env; Say "Copied .env from the previous install ($old)"
     } else {
-        # New secrets would not match an existing database: its passwords are set on first start only.
-        cmd.exe /c 'docker volume inspect djp-vms_pgdata >nul 2>&1'
-        if ($LASTEXITCODE -eq 0) { Fail 'A database volume (djp-vms_pgdata) exists but .env is missing. Put the old .env back (its passwords match the database), then run install again.' }
         New-EnvFile
+        # New secrets would not match an existing database: its passwords are set when it is created.
+        if (Test-Path (Join-Path (DataDir) 'pgdata\PG_VERSION')) {
+            Remove-Item .env
+            Fail "A database exists in $(DataDir)\pgdata but .env is missing. Put the old .env back (its passwords match the database), then run install again."
+        }
     }
-
-    # Older .env files predate the key that encrypts the Kartu Visitor page's passwords
     if (-not (EnvValue 'VMS_SETTINGS_KEY')) { Set-EnvValue 'VMS_SETTINGS_KEY' (New-Secret); Say 'Added VMS_SETTINGS_KEY to .env' }
 
-    # The images are tagged with this release: a re-install for a new release must use the new tag.
-    $version = (Get-Content (Join-Path $PSScriptRoot '..\..\VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
-    if ($version) { Set-EnvValue 'VMS_VERSION' $version.Trim() }
-    $images = Get-ChildItem (Join-Path $PSScriptRoot 'images') -Filter '*.tar*' -ErrorAction SilentlyContinue
-    if ($images) {
-        # Offline bundle (deploy/offline/build-bundle.sh): the server has no internet, nothing is built or pulled.
-        foreach ($f in $images) { Say "Loading $($f.Name)"; & docker load -i $f.FullName; if ($LASTEXITCODE) { Fail "docker load $($f.Name) failed" } }
-        Say 'Starting the stack'
-        Dc up -d --wait --no-build --pull never
-    } else {
-        Say 'Building images (first time takes several minutes; needs internet)'
-        Dc build
-        Say 'Starting the stack'
-        Dc up -d --wait
-    }
-    Dc exec -T api vms-admin seed
+    Stop-Stack   # an update replaces files the running services hold open
+    Install-Runtime
+    Init-Database
+    Register-Database
+    Start-Service $DbSvc
+    Wait-Database
+    Create-AppRole
+    New-Item -ItemType Directory -Force (EnvValue 'VMS_MEDIA_DIR' (Join-Path (DataDir) 'media')) | Out-Null
+    Register-Services
+    Start-Stack
+    VmsAdmin seed
 
     $admin = Read-Host 'Admin username [admin]'
     if (-not $admin) { $admin = 'admin' }
     if ($admin -notmatch '^[A-Za-z0-9._-]{3,100}$') { Fail 'Username: 3-100 letters, digits, dot, dash or underscore.' }
-    if (Admin-Exists $admin) {
+    if ("$(Sql "select count(*) from app_user where username = '$admin'")".Trim() -ne '0') {
         Say "User '$admin' exists, skipping"
     } else {
         $env:VMS_NEW_PASSWORD = Read-Password "Password for '$admin'"
-        try { Dc exec -T -e VMS_NEW_PASSWORD api vms-admin create-user --username $admin --name Administrator --role SUPER_ADMIN }
+        try { VmsAdmin create-user --username $admin --name Administrator --role SUPER_ADMIN }
         finally { Remove-Item Env:VMS_NEW_PASSWORD }
     }
 
     $kiosk = Read-Host 'Create a kiosk token now? Kiosk name, or Enter to skip [skip]'
     if ($kiosk) { New-KioskToken $kiosk }
 
-    Register-Tasks
+    Register-BackupTask
 
     $ca = Get-CaRoot
     $site = (EnvValue 'VMS_SITE_ADDRESS').Split(',')[0].Trim()
@@ -309,34 +495,24 @@ function Install {
     Write-Host "  Kiosk:        https://$site/  (each kiosk PC: deploy/kiosk-linux/install.sh or deploy/kiosk-windows/install.cmd)"
     Write-Host "  CA root:      https://$site/vms-root.crt"
     if ($ca) { Write-Host "  CA SHA-256:   $($ca.Sha256)  (the kiosk installer prints the same value)" }
-    Write-Host "  Backups:      $(EnvValue 'BACKUP_DIR' 'C:\VMS-Backups') (monthly, keeps $(EnvValue 'BACKUP_KEEP' '12'))"
-    Write-Host '  Control:      start.cmd / stop.cmd, or .\vms.ps1 status | logs | backup | restore | add-kiosk'
+    Write-Host "  Data:         $(DataDir)"
+    Write-Host "  Backups:      $(BackupRoot) (monthly, keeps $(EnvValue 'BACKUP_KEEP' '12'))"
+    Write-Host '  Control:      start.cmd / stop.cmd / tools.cmd, or .\vms.ps1 status | logs | backup | restore | add-kiosk'
     Log 'install finished'
 }
 
-function Start-Stack {
-    Wait-Docker
-    Dc up -d --wait
-    Say 'DJP VMS is running'
-}
-
-function Stop-Stack {
-    Wait-Docker 60
-    Dc stop
-    Say 'DJP VMS stopped (data kept)'
-}
-
 function Show-Status {
-    Dc ps -a
+    Get-Service $DbSvc, $ApiSvc, $WebSvc -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host ("{0,-12} {1,-8} {2}" -f $_.Name, $_.Status, $_.DisplayName) -ForegroundColor $(if ($_.Status -eq 'Running') { 'Gray' } else { 'Red' }) }
     Write-Host ''
-    $v = & docker compose exec -T api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/version').read().decode())"
-    if ($LASTEXITCODE -eq 0) { Write-Host "API: $v" -ForegroundColor Green } else { Write-Host 'API: not answering' -ForegroundColor Red }
+    try { $v = Invoke-RestMethod 'http://127.0.0.1:8000/api/version' -TimeoutSec 3; Write-Host "API: version $($v.version), schema $($v.schema_revision)" -ForegroundColor Green }
+    catch { Write-Host 'API: not answering' -ForegroundColor Red }
     Write-Host ''
     Get-ScheduledTask -TaskName 'DJP VMS*' -ErrorAction SilentlyContinue | ForEach-Object {
         $i = $_ | Get-ScheduledTaskInfo
         Write-Host ("Task '{0}': {1}, last run {2} (result {3}), next {4}" -f $_.TaskName, $_.State, $i.LastRunTime, $i.LastTaskResult, $i.NextRunTime)
     }
-    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    $root = BackupRoot
     Write-Host ''
     Write-Host "Last backups in ${root}:"
     Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 5 |
@@ -344,24 +520,25 @@ function Show-Status {
 }
 
 function Backup([string]$kind = 'manual') {
-    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    $root = BackupRoot
     $keep = [int](EnvValue 'BACKUP_KEEP' '12')
     if ($IfDue) {
         $kind = 'monthly'
         $month = Get-Date -Format 'yyyy-MM'
         if (Get-ChildItem $root -Directory -Filter "$month-*_monthly" -ErrorAction SilentlyContinue) { Log "monthly backup for $month exists"; return }
     }
-    Wait-Docker
-    Dc up -d --wait db   # the only service a backup needs running; api and web may stay stopped
+    Start-Service $DbSvc   # the only service a backup needs; api and web may stay stopped
+    Wait-Database
     if (-not (Test-Path $root)) { New-Item -ItemType Directory -Force $root | Out-Null; Lock-Path $root }
     $dir = Join-Path $root ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $kind)
     New-Item -ItemType Directory -Force $dir | Out-Null
     Say "Backing up to $dir"
+    $data = DataDir
     try {
-        Cmd "docker compose exec -T db pg_dump -U vms -Fc vms > `"$dir\db.dump`""
-        Cmd "docker compose exec -T db pg_restore --list < `"$dir\db.dump`" > nul"   # proves the dump is readable
-        Cmd "docker compose run --rm --no-deps -T api tar czf - -C /data/media . > `"$dir\media.tgz`""
-        Cmd "docker compose run --rm --no-deps -T web tar czf - -C /data/caddy pki > `"$dir\caddy-ca.tgz`""
+        Pg pg_dump -d vms -Fc -f "$dir\db.dump"
+        Run (Join-Path $PgBin 'pg_restore.exe') --list "$dir\db.dump" | Out-Null   # proves the dump is readable
+        Run tar.exe -czf "$dir\media.tgz" -C (EnvValue 'VMS_MEDIA_DIR' "$data\media") .
+        if (Test-Path "$data\caddy\pki") { Run tar.exe -czf "$dir\caddy-ca.tgz" -C "$data\caddy" pki }
         Get-ChildItem $dir -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ASCII (Join-Path $dir 'SHA256SUMS')
     } catch {
@@ -382,12 +559,10 @@ function Backup([string]$kind = 'manual') {
 function Report([string]$kind, [string]$month) {
     if (-not $month) { $month = (Get-Date).AddMonths(-1).ToString('yyyy-MM') }
     if ($month -notmatch '^\d{4}-(0[1-9]|1[0-2])$') { Fail "Month must look like 2026-11, not '$month'" }
-    Wait-Docker
     $dir = Join-Path $PSScriptRoot 'reports'
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null; Lock-Path $dir }
     $name = $(if ($kind -eq 'maintenance') { "laporan-pemeliharaan-$month.xlsx" } else { "laporan-keamanan-$month.xlsx" })
-    Dc exec -T api vms-admin "$kind-report" --month $month --out "/tmp/$name"
-    try { Dc cp "api:/tmp/$name" (Join-Path $dir $name) } finally { & docker compose exec -T api rm -f "/tmp/$name" }
+    VmsAdmin "$kind-report" --month $month --out (Join-Path $dir $name)
     Say "Report written: $(Join-Path $dir $name)"
 }
 
@@ -410,23 +585,40 @@ function Show-LogLine([string]$line) {
     Write-Host $text -ForegroundColor $color
 }
 
+# WinSW writes each service's stdout and stderr to logs\<service>.out.log / .err.log.
+function Service-Logs([string]$svc) { return @("$LogDir\$svc.out.log", "$LogDir\$svc.err.log") | Where-Object { Test-Path $_ } }
+
 function Watch-ApiLog([switch]$ErrorsOnly) {
-    Wait-Docker 60
     Write-Host "Following the API log$(if ($ErrorsOnly) { ' (errors only)' }). Close the window or press Ctrl+C to stop." -ForegroundColor Cyan
-    & docker compose logs -f --no-log-prefix --tail 200 api | ForEach-Object {
+    Get-Content (Service-Logs $ApiSvc) -Tail 200 -Wait | ForEach-Object {
         if (-not $ErrorsOnly -or $_ -match '"level": "(ERROR|CRITICAL)"' -or $_ -match '"status": 5\d\d') { Show-LogLine $_ }
     }
+}
+
+function Watch-Log([string]$name) {
+    $svc = @{ api = $ApiSvc; web = $WebSvc; db = $DbSvc }[$(if ($name) { $name } else { 'api' })]
+    if (-not $svc) { Fail "Log name: api, web or db, not '$name'" }
+    if ($svc -eq $DbSvc) {
+        $f = Get-ChildItem (Join-Path (DataDir) 'pgdata\log') -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        Get-Content $f.FullName -Tail 200 -Wait
+    } else { Get-Content (Service-Logs $svc) -Tail 200 -Wait }
 }
 
 # Logs hold IP addresses and request paths: kept under logs\, which only administrators read.
 function Save-Logs([string]$hours) {
     if (-not $hours) { $hours = '24' }
     if ($hours -notmatch '^\d{1,4}$') { Fail "Hours must be a number, not '$hours'" }
-    Wait-Docker 60
+    $since = (Get-Date).AddHours(-[int]$hours)
     $dir = Join-Path $LogDir 'export'
     New-Item -ItemType Directory -Force $dir | Out-Null
     $file = Join-Path $dir ("vms-logs_{0}_last-{1}h.txt" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $hours)
-    Cmd "docker compose logs --since ${hours}h --timestamps --no-color > `"$file`""
+    $files = @(Get-ChildItem $LogDir -File -Filter '*.log*') + @(Get-ChildItem (Join-Path (DataDir) 'pgdata\log') -File -ErrorAction SilentlyContinue)
+    # shortcut: whole files changed in the window, not only their lines from it; enough for a ticket
+    $files | Where-Object { $_.LastWriteTime -ge $since } | Sort-Object FullName | ForEach-Object {
+        Add-Content -Encoding UTF8 $file "===== $($_.FullName)"
+        Get-Content $_.FullName | Add-Content -Encoding UTF8 $file
+    }
+    if (-not (Test-Path $file)) { Say "No log changed in the last $hours h"; return }
     Say ("Saved {0:N1} MB of logs to {1}" -f ((Get-Item $file).Length / 1MB), $file)
 }
 
@@ -440,7 +632,7 @@ function Show-Health {
         $color = $(if ($pct -lt 10) { 'Red' } elseif ($pct -lt 20) { 'Yellow' } else { 'Gray' })
         Write-Host ("  {0}:  {1:N1} GB free of {2:N1} GB ({3:N0}%)" -f $_.Name, ($_.Free / 1GB), ($total / 1GB), $pct) -ForegroundColor $color
     }
-    $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+    $root = BackupRoot
     $last = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending | Select-Object -First 1
     Write-Host ''
     if ($last) {
@@ -450,7 +642,6 @@ function Show-Health {
     } else {
         Write-Host "No backup in $root yet" -ForegroundColor Red
     }
-    # SQL through stdin: PowerShell 5 mangles quotes in native command arguments.
     $sql = @'
 select 'Database size: ' || pg_size_pretty(pg_database_size(current_database()));
 select 'Last health check: ' || coalesce(to_char(max(checked_at) at time zone 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI'), 'none yet') from health_check;
@@ -461,13 +652,13 @@ select 'Kiosks:';
 select '  ' || name || ': ' || case when not active then 'inactive' else coalesce('last connected ' || to_char(last_seen_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI'), 'never connected') end from kiosk_device order by name;
 '@
     Write-Host ''
-    $out = $sql | & docker compose exec -T db psql -U vms -d vms -At
-    if ($LASTEXITCODE -eq 0) { $out | ForEach-Object { Write-Host $_ } } else { Write-Host 'Database: not answering' -ForegroundColor Red }
+    try { Sql $sql | ForEach-Object { Write-Host $_ } } catch { Write-Host 'Database: not answering' -ForegroundColor Red }
 }
 
-# Live logs open in their own window: Ctrl+C there would otherwise close the menu too.
+# Live logs open in their own window: Ctrl+C there would otherwise close the menu too. -Command, not -File: see
+# install.cmd.
 function Open-Window([string]$cmd) {
-    Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-File', "`"$PSCommandPath`"", $cmd)
+    Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-NoExit', '-Command', "`"& '$PSCommandPath' $cmd`"")
 }
 
 function Show-Menu {
@@ -503,7 +694,7 @@ function Show-Menu {
                 '6' { Report 'maintenance' (Read-Host 'Month, e.g. 2026-11 [last month]') }
                 '7' { Report 'security' (Read-Host 'Month, e.g. 2026-11 [last month]') }
                 '8' { $d = Join-Path $PSScriptRoot 'reports'; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-Item $d }
-                '9' { Invoke-Item (EnvValue 'BACKUP_DIR' 'C:\VMS-Backups') }
+                '9' { Invoke-Item (BackupRoot) }
                 '10' { Stop-Stack; Start-Stack }
                 '11' { Test-Building }
                 '12' { Set-Building }
@@ -516,25 +707,15 @@ function Show-Menu {
     }
 }
 
-function Set-EnvValue([string]$key, [string]$value) {
-    $lines = @(Get-Content .env)
-    $found = $false
-    $lines = $lines | ForEach-Object { if ($_ -match "^\s*$key\s*=") { $found = $true; "$key=$value" } else { $_ } }
-    if (-not $found) { $lines += "$key=$value" }
-    Set-Content -Path .env -Value $lines -Encoding ASCII
-}
-
 function Test-Building {
-    Wait-Docker 60
-    & docker compose exec -T api vms-admin check-building
-    if ($LASTEXITCODE -eq 0) { Say 'Kartu Visitor connection OK' } else { Warn 'Kartu Visitor connection has a problem (see FAIL above)'; return }
+    try { VmsAdmin check-building; Say 'Kartu Visitor connection OK' }
+    catch { Warn 'Kartu Visitor connection has a problem (see FAIL above)'; return }
     # Their table layout (column names, no rows): the building DB is reachable only from here, so take this file home.
     $dir = Join-Path $PSScriptRoot 'reports'
-    New-Item -ItemType Directory -Force $dir | Out-Null
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null; Lock-Path $dir }
     $file = Join-Path $dir "building-layout-$(Get-Date -Format yyyy-MM-dd).tsv"
-    $rows = & docker compose exec -T api vms-admin building-layout
-    if ($LASTEXITCODE -eq 0) { $rows | Set-Content -Path $file -Encoding UTF8; Say "Table layout saved: $file" }
-    else { Warn 'Could not read the table layout' }
+    try { VmsAdmin building-layout | Set-Content -Path $file -Encoding UTF8; Say "Table layout saved: $file" }
+    catch { Warn 'Could not read the table layout' }
 }
 
 function Ask-EnvValues([object[]]$keys) {
@@ -547,9 +728,7 @@ function Ask-EnvValues([object[]]$keys) {
 # How their stored image paths become files. Only the chosen method's values are asked; run building-setup again
 # to fill another one: check-building tries every method that has its values and says which one works.
 function Set-BuildingImages {
-    New-Item -ItemType Directory -Force building-keys, building-share | Out-Null  # mounted into the API container
-    Lock-Path building-keys  # may hold the SFTP private key
-    Write-Host 'Images: http = their web server serves /media/...; file = a shared folder; inline = the database'
+    Write-Host 'Images: http = their web server serves the paths; file = a shared folder; inline = the database'
     Write-Host 'column holds the image itself; sftp = SSH file access to their server.'
     $mode = ''
     while ($mode -notin 'http', 'file', 'inline', 'sftp') {
@@ -560,27 +739,26 @@ function Set-BuildingImages {
     Set-EnvValue 'VMS_BUILDING_MEDIA_MODE' $mode
     switch ($mode) {
         'http' { Ask-EnvValues @(, @('VMS_BUILDING_MEDIA_URL', 'Image base URL, e.g. http://10.0.0.20')) }
-        'file' {
-            # shortcut: Docker Desktop may not mount a \\server\share path; copy or sync to a local folder if it fails
-            Ask-EnvValues @(, @('BUILDING_SHARE', 'Folder on this server that holds their "media" folder, e.g. D:\BuildingMedia'))
-        }
+        'file' { Ask-EnvValues @(, @('VMS_BUILDING_MEDIA_DIR', 'Folder that holds their dir_uploads folder, e.g. \\10.0.0.20\vms or D:\BuildingMedia')) }
         'sftp' {
             Ask-EnvValues @(
                 @('VMS_BUILDING_SFTP_HOST', 'SFTP host (empty = the database host)'),
                 @('VMS_BUILDING_SFTP_PORT', 'SFTP port'),
                 @('VMS_BUILDING_SFTP_USER', 'SFTP user (read-only account)'),
-                @('VMS_BUILDING_SFTP_DIR', 'Folder on their server that holds their "media" folder, e.g. /var/www/app'))
+                @('VMS_BUILDING_SFTP_DIR', 'Folder on their server that holds their dir_uploads folder, e.g. /var/www/html'))
             $pw = Read-Host 'SFTP password, or the key passphrase (Enter keeps the current one)' -AsSecureString
             $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($pw))
             if ($plain -match "'") { Warn "A password with ' cannot be stored in .env: not changed" }
-            elseif ($plain) { Set-EnvValue 'VMS_BUILDING_SFTP_PASSWORD' "'$plain'" }  # quoted: compose leaves $ alone
+            elseif ($plain) { Set-EnvValue 'VMS_BUILDING_SFTP_PASSWORD' "'$plain'" }  # quoted: kept exactly as typed
             $cur = EnvValue 'VMS_BUILDING_SFTP_KEY_PATH'
             $key = Read-Host "Private key file (OpenSSH format; empty = password login) [$cur]  (type - to clear)"
             if ($key -eq '-') { Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' '' }
             elseif ($key) {
                 if (-not (Test-Path $key -PathType Leaf)) { Fail "No such file: $key" }
+                New-Item -ItemType Directory -Force building-keys | Out-Null
+                Lock-Path building-keys
                 Copy-Item $key building-keys\building_sftp_key -Force
-                Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' '/building-keys/building_sftp_key'
+                Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' (Join-Path $PSScriptRoot 'building-keys\building_sftp_key')
             }
             Ask-EnvValues @(, @('VMS_BUILDING_SFTP_HOST_KEY', 'Server key to pin, SHA256:... (check-building shows it; empty = not pinned)'))
         }
@@ -612,19 +790,20 @@ function Set-Building {
         Ask-EnvValues @(
             @('VMS_BUILDING_AREA_ID', 'Area id of the DJP section (visitor_areaID; empty = no filter)'),
             @('VMS_BUILDING_INSTANSI_ID', 'Instansi id of DJP (visitor_instancID; empty = no filter)'),
-            @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. T-'))
+            @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. VST-'))
         Set-BuildingImages
     }
     Log 'building settings changed'  # .env keeps its access limits: Set-Content rewrites the file in place
     Say 'Restarting the API with the new settings'
-    Wait-Docker
-    Dc up -d --wait api
+    Restart-Service $ApiSvc -Force   # -Force: the web service depends on the API and restarts with it
+    Wait-Api | Out-Null
+    Start-Service $WebSvc
     if ($dbHost) { Test-Building }
 }
 
 function Restore([string]$dir) {
     if (-not $dir) {
-        $root = EnvValue 'BACKUP_DIR' 'C:\VMS-Backups'
+        $root = BackupRoot
         Write-Host "Usage: .\vms.ps1 restore <backup folder>. Backups in ${root}:"
         Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Write-Host "  $($_.FullName)" }
         exit 1
@@ -640,30 +819,36 @@ function Restore([string]$dir) {
     }
     Write-Host "This REPLACES the current database and media files with $dir." -ForegroundColor Yellow
     if ((Read-Host 'Type RESTORE to continue') -cne 'RESTORE') { Fail 'Cancelled' }
-    Wait-Docker
-    Backup 'pre-restore'   # also starts db
-    Dc stop web api
+    Backup 'pre-restore'   # also starts the database
+    foreach ($s in $WebSvc, $ApiSvc) { Stop-Service $s -Force }
+    $media = EnvValue 'VMS_MEDIA_DIR' (Join-Path (DataDir) 'media')
     try {
         Say 'Restoring database'
-        Cmd "docker compose exec -T db pg_restore -U vms -d vms --clean --if-exists --single-transaction < `"$dir\db.dump`""
+        Pg pg_restore -d vms --clean --if-exists --single-transaction "$dir\db.dump"
         Say 'Restoring media files'
-        Cmd "docker compose run --rm --no-deps -T api sh -c `"find /data/media -mindepth 1 -delete && tar xzf - -C /data/media`" < `"$dir\media.tgz`""
+        Get-ChildItem $media -Force | Remove-Item -Recurse -Force
+        Run tar.exe -xzf "$dir\media.tgz" -C $media
     } catch {
         Warn "Restore failed: $_. The database step is all-or-nothing; the pre-restore backup holds the previous state."
         throw
     } finally {
-        # migrate runs again, so a backup from an older version is brought to the current schema.
-        Dc up -d --wait
+        # The schema update runs again, so a backup from an older version is brought to the current schema.
+        Start-Stack
     }
     Say 'Restore done. The local CA was not touched (caddy-ca.tgz holds it if the server itself is rebuilt).'
 }
 
 function Uninstall {
     Assert-Admin
-    foreach ($t in $TaskStart, $TaskBackup) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
-    Say 'Scheduled tasks removed'
+    Unregister-ScheduledTask -TaskName $TaskBackup -Confirm:$false -ErrorAction SilentlyContinue
     Stop-Stack
-    Write-Host 'Data volumes and backups are kept. To delete all data too: docker compose down -v (irreversible).'
+    foreach ($s in $WebSvc, $ApiSvc) {
+        if (Get-Service $s -ErrorAction SilentlyContinue) { & (Join-Path $Services "$s.exe") uninstall | Out-Null }
+    }
+    if (Get-Service $DbSvc -ErrorAction SilentlyContinue) { Run sc.exe delete $DbSvc | Out-Null }
+    Remove-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue
+    Say 'Services, firewall rule and backup task removed'
+    Write-Host "Data ($(DataDir)), .env and backups are kept. Deleting the data folder deletes every visit (irreversible)."
 }
 
 try {
@@ -680,13 +865,13 @@ try {
         'menu' { Show-Menu }
         'building-setup' { Set-Building }
         'check-building' { Test-Building }
-        'logs' { if ($Arg) { & docker compose logs -f --tail 200 $Arg } else { & docker compose logs -f --tail 200 } }
+        'logs' { Watch-Log $Arg }
         'backup' { Backup }
         'restore' { Restore $Arg }
         'uninstall' { Uninstall }
         'report' { Report 'maintenance' $Arg }
         'security-report' { Report 'security' $Arg }
-        'add-kiosk' { if (-not $Arg) { $Arg = Read-Host 'Kiosk name' }; Wait-Docker; New-KioskToken $Arg }
+        'add-kiosk' { if (-not $Arg) { $Arg = Read-Host 'Kiosk name' }; New-KioskToken $Arg }
         default { Get-Help $PSCommandPath -Detailed }
     }
 } catch {
