@@ -18,20 +18,21 @@ services:
       retries: 30
 
   # Their image files, three ways (VMS_BUILDING_MEDIA_MODE): http here, sftp below, file = this folder itself.
+  # ./media stands for their app folder: stored paths ("dir_uploads/visitor/...") are relative to it.
   web:
     image: nginx:1.27-alpine
     ports:
       - "127.0.0.1:58080:80"
     volumes:
-      - ./media:/usr/share/nginx/html/media:ro
+      - ./media:/usr/share/nginx/html:ro
 
   sftp:
     image: atmoz/sftp:alpine
-    command: "vms_ro:vms_ro:::"  # user:password; chrooted, so the files are at /media/...
+    command: "vms_ro:vms_ro:::"  # user:password; chrooted: their app folder is /app (VMS_BUILDING_SFTP_DIR)
     ports:
       - "127.0.0.1:52222:22"
     volumes:
-      - ./media:/home/vms_ro/media:ro
+      - ./media:/home/vms_ro/app:ro
 
 volumes:
   building-db:
