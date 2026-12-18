@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Builds the offline install bundle for a site without internet. Run on a Linux PC WITH internet and Docker:
+# Builds the offline install bundle for a site without internet. Run on a Linux PC WITH internet, Docker and Node:
 #
 #   deploy/offline/build-bundle.sh                 # everything -> dist/djp-vms-<version>-offline/
 #   deploy/offline/build-bundle.sh --dry-run       # only checks that every download URL answers
-#   deploy/offline/build-bundle.sh --skip-images --skip-kiosk-linux --skip-kiosk-windows --skip-docker-kit
-#   ... --with-docker-desktop   adds Docker Desktop + the WSL package (Windows 10/11, Server 2022; licence: OFFLINE.md)
-#   ... --with-ubuntu-iso       adds the Ubuntu 24.04 Server ISO for a Hyper-V VM (servers without Docker Desktop)
+#   deploy/offline/build-bundle.sh --skip-server --skip-kiosk-linux --skip-kiosk-windows
 #
 # Copy the resulting folder (or its .tar) to a USB disk; the site installers find their files inside it
 # (deploy/OFFLINE.md). Nothing here contains secrets: .env and kiosk tokens are created on site.
@@ -21,23 +19,27 @@ PYTHON_WIN_URL="https://www.python.org/ftp/python/$PYTHON_WIN/python-$PYTHON_WIN
 PLUSTEK_URL="https://d3b63i9tvm4mo6.cloudfront.net/downloads/english/driver/MobileOfficeD600Plus_V6066_7L.zip"
 UV_VERSION=$(uv --version | awk '{print $2}')
 UV_URL="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
-UBUNTU_IMAGE=ubuntu:24.04  # kiosks and the Docker VM: Ubuntu 24.04 LTS
+UBUNTU_IMAGE=ubuntu:24.04  # kiosks: Ubuntu 24.04 LTS
 CHROME_KEY_URL="https://dl.google.com/linux/linux_signing_key.pub"
-DOCKER_KEY_URL="https://download.docker.com/linux/ubuntu/gpg"
-DESKTOP_URL="https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe"
-UBUNTU_RELEASES="https://releases.ubuntu.com/24.04"
+# Windows server, native (deploy/server-windows/vms.ps1): Python from its NuGet zip, so nothing is registered in
+# Windows and an update replaces the folder.
+PY_NUGET_URL="https://api.nuget.org/v3-flatcontainer/python/$PYTHON_WIN/python.$PYTHON_WIN.nupkg"
+PG_WIN=16.16-1
+PG_WIN_URL="https://get.enterprisedb.com/postgresql/postgresql-$PG_WIN-windows-x64-binaries.zip"
+CADDY=2.11.9
+CADDY_URL="https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_windows_amd64.zip"
+WINSW=2.15.0  # runs the API and Caddy as Windows services (MIT); the x64 build needs no .NET
+WINSW_URL="https://github.com/winsw/winsw/releases/download/v$WINSW/WinSW-x64.exe"
+VCREDIST_URL="https://aka.ms/vs/17/release/vc_redist.x64.exe"  # PostgreSQL and onnxruntime need it
 
-DRY=0 IMAGES=1 KLINUX=1 KWIN=1 DOCKERKIT=1 DESKTOP=0 ISO=0
+DRY=0 SERVER=1 KLINUX=1 KWIN=1
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
-    --skip-images) IMAGES=0 ;;
+    --skip-server|--skip-images) SERVER=0 ;;
     --skip-kiosk-linux) KLINUX=0 ;;
     --skip-kiosk-windows) KWIN=0 ;;
-    --skip-docker-kit) DOCKERKIT=0 ;;
-    --with-docker-desktop) DESKTOP=1 ;;
-    --with-ubuntu-iso) ISO=1 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
@@ -45,22 +47,40 @@ done
 say() { printf '\033[1;36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
-wsl_msi_url() {
-  curl -fsSL https://api.github.com/repos/microsoft/WSL/releases/latest | grep -o 'https://[^"]*x64\.msi' | head -1
+
+# Windows wheels (cp312, win_amd64) for a uv project: the lock's markers are evaluated for Windows here, since pip
+# would evaluate them for this Linux machine instead.
+win_wheels() {  # <uv project dir> <out dir>: writes <out>/requirements-windows.txt and <out>/wheels/
+  mkdir -p "$2/wheels"
+  (cd "$1" && uv export --frozen --no-dev --no-hashes --no-emit-project -q) | uv run -q --no-project --with packaging python -c "
+import sys
+from packaging.markers import Marker
+env = {'sys_platform': 'win32', 'platform_system': 'Windows', 'os_name': 'nt', 'platform_machine': 'AMD64',
+       'implementation_name': 'cpython', 'platform_python_implementation': 'CPython', 'python_version': '3.12',
+       'python_full_version': '$PYTHON_WIN', 'extra': ''}
+for line in sys.stdin:
+    line = line.split('#')[0].strip()
+    if not line or line.startswith('-'):
+        continue
+    req, _, marker = line.partition(';')
+    if not marker.strip() or Marker(marker.strip()).evaluate(env):
+        print(req.strip())
+" > "$2/requirements-windows.txt"
+  uv run -q --no-project --with pip python -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 \
+    --python-version 3.12 --implementation cp -r "$2/requirements-windows.txt" -d "$2/wheels"
 }
-ubuntu_iso() { curl -fsSL "$UBUNTU_RELEASES/SHA256SUMS" | grep -o 'ubuntu-24\.04[.0-9]*-live-server-amd64\.iso' | tail -1; }
 
 if [ "$DRY" = 1 ]; then
   say "Checking downloads for $VERSION"
   fail=0
-  for u in "$PYTHON_WIN_URL" "$PLUSTEK_URL" "$UV_URL" "$CHROME_KEY_URL" "$DOCKER_KEY_URL" "$DESKTOP_URL" \
-    "$(wsl_msi_url)" "$UBUNTU_RELEASES/$(ubuntu_iso)"; do
+  for u in "$PYTHON_WIN_URL" "$PLUSTEK_URL" "$UV_URL" "$CHROME_KEY_URL" "$PY_NUGET_URL" "$PG_WIN_URL" "$CADDY_URL" \
+    "$WINSW_URL" "$VCREDIST_URL"; do
     if curl -sfIL --max-time 20 -o /dev/null "$u"; then echo "  ok    $u"; else echo "  FAIL  $u"; fail=1; fi
   done
   exit $fail
 fi
 
-command -v docker >/dev/null || die "Docker is needed to build the images and collect the Ubuntu packages"
+[ "$KLINUX" = 0 ] || command -v docker >/dev/null || die "Docker is needed to collect the Ubuntu kiosk packages"
 say "Bundle $VERSION -> $OUT"
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -74,18 +94,21 @@ rsync -a --exclude .git --exclude dist --exclude node_modules --exclude .venv --
   --include 'deploy/***' --include 'backend/***' --include 'frontend/***' --exclude '*' \
   "$ROOT/" "$OUT/"
 
-# --- Server images ------------------------------------------------------------------------------------------
-if [ "$IMAGES" = 1 ]; then
-  say "Building the server images"
-  export VMS_VERSION=$VERSION VMS_JWT_SECRET=build-only-not-a-secret-0000000000 POSTGRES_PASSWORD=x VMS_APP_DB_PASSWORD=x
-  # The API image's build: section sits on `migrate` (api and migrate share the image): build that one.
-  docker compose -f "$ROOT/deploy/server-windows/compose.yml" build migrate web
-  docker image inspect "djp-vms-api:$VERSION" "djp-vms-web:$VERSION" >/dev/null || die "images for $VERSION missing"
-  docker pull -q postgres:16-alpine
-  mkdir -p "$OUT/deploy/server-windows/images"
-  say "Saving images (a few minutes)"
-  docker save "djp-vms-api:$VERSION" "djp-vms-web:$VERSION" postgres:16-alpine | gzip -1 \
-    > "$OUT/deploy/server-windows/images/djp-vms-$VERSION.tar.gz"
+# --- Windows server, native (vms.ps1 install finds these in deploy/server-windows/offline) ---------------------
+if [ "$SERVER" = 1 ]; then
+  S="$OUT/deploy/server-windows/offline"
+  mkdir -p "$S"
+  say "Windows server: PostgreSQL $PG_WIN, Python $PYTHON_WIN, Caddy $CADDY, WinSW $WINSW, VC++ runtime"
+  fetch "$PG_WIN_URL" "$S/postgresql-$PG_WIN-windows-x64-binaries.zip"
+  fetch "$PY_NUGET_URL" "$S/python-$PYTHON_WIN.nupkg"
+  fetch "$CADDY_URL" "$S/caddy_${CADDY}_windows_amd64.zip"
+  fetch "$WINSW_URL" "$S/WinSW-x64.exe"
+  fetch "$VCREDIST_URL" "$S/vc_redist.x64.exe"
+  say "Windows server: the API's wheels for Windows (cp312, win_amd64)"
+  win_wheels "$ROOT/backend" "$S"
+  say "Windows server: the web app"
+  (cd "$ROOT/frontend" && npm ci --silent && VITE_AGENT_URL=http://127.0.0.1:8765 npm run -s build)
+  cp -r "$ROOT/frontend/dist" "$S/web"
 fi
 
 # Ubuntu 24.04 packages with all dependencies, as a local apt repository (Packages.gz).
@@ -129,52 +152,12 @@ fi
 # --- Windows kiosk --------------------------------------------------------------------------------------------
 if [ "$KWIN" = 1 ]; then
   W="$OUT/deploy/kiosk-windows/offline"
-  mkdir -p "$W/wheels" "$W/plustek"
+  mkdir -p "$W/plustek"
   say "Windows kiosk: Python $PYTHON_WIN, Plustek driver"
   fetch "$PYTHON_WIN_URL" "$W/python-$PYTHON_WIN-amd64.exe"
   fetch "$PLUSTEK_URL" "$W/plustek/$(basename "$PLUSTEK_URL")"
   say "Windows kiosk: the agent's wheels for Windows (cp312, win_amd64)"
-  # The lock's markers are evaluated for Windows here: pip would evaluate them for this Linux machine instead.
-  (cd "$ROOT/agent" && uv export --frozen --no-dev --no-hashes --no-emit-project -q) | uv run -q --no-project --with packaging python -c "
-import sys
-from packaging.markers import Marker
-env = {'sys_platform': 'win32', 'platform_system': 'Windows', 'os_name': 'nt', 'platform_machine': 'AMD64',
-       'implementation_name': 'cpython', 'platform_python_implementation': 'CPython', 'python_version': '3.12',
-       'python_full_version': '3.12.10', 'extra': ''}
-for line in sys.stdin:
-    line = line.split('#')[0].strip()
-    if not line or line.startswith('-'):
-        continue
-    req, _, marker = line.partition(';')
-    if not marker.strip() or Marker(marker.strip()).evaluate(env):
-        print(req.strip())
-" > "$W/requirements-windows.txt"
-  uv run -q --no-project --with pip python -m pip download -q --no-deps --only-binary=:all: --platform win_amd64 \
-    --python-version 3.12 --implementation cp -r "$W/requirements-windows.txt" -d "$W/wheels"
-fi
-
-# --- Docker Engine kit for an Ubuntu 24.04 VM (servers without Docker Desktop, deploy/OFFLINE.md) -------------
-if [ "$DOCKERKIT" = 1 ]; then
-  say "Docker Engine packages for an Ubuntu 24.04 server VM"
-  apt_repo "$OUT/deploy/docker-kit/debs" "install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL $DOCKER_KEY_URL -o /etc/apt/keyrings/docker.asc
-    echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable' \
-      > /etc/apt/sources.list.d/docker.list" \
-    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-fi
-
-# --- Optional: Docker itself -------------------------------------------------------------------------------
-if [ "$DESKTOP" = 1 ]; then
-  say "Docker Desktop and the WSL package"
-  mkdir -p "$OUT/deploy/docker-kit/windows"
-  fetch "$DESKTOP_URL" "$OUT/deploy/docker-kit/windows/Docker Desktop Installer.exe"
-  u=$(wsl_msi_url) && fetch "$u" "$OUT/deploy/docker-kit/windows/$(basename "$u")"
-fi
-if [ "$ISO" = 1 ]; then
-  iso=$(ubuntu_iso)
-  say "Ubuntu Server ISO ($iso)"
-  mkdir -p "$OUT/deploy/docker-kit"
-  fetch "$UBUNTU_RELEASES/$iso" "$OUT/deploy/docker-kit/$iso"
+  win_wheels "$ROOT/agent" "$W"
 fi
 
 # --- Checksums ------------------------------------------------------------------------------------------------

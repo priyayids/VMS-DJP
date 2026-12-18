@@ -5,27 +5,23 @@ The server (and the kiosks) at the site have no internet. Everything they need c
 
 ## 1. Before the site visit (office, with internet)
 1. All tests pass and the release is tagged (`VERSION`).
-2. Build the bundle on a Linux PC with Docker:
+2. Build the bundle on a Linux PC with Docker (for the Ubuntu kiosk packages), Node and uv:
    ```bash
    deploy/offline/build-bundle.sh --dry-run        # every download answers?
-   deploy/offline/build-bundle.sh                  # -> dist/djp-vms-<version>-offline/  (about 3 GB)
+   deploy/offline/build-bundle.sh                  # -> dist/djp-vms-<version>-offline/
    ```
-   Add `--with-docker-desktop` and/or `--with-ubuntu-iso` when the server has no Docker yet (§3).
+   The server part alone is about 550 MB (`--skip-kiosk-linux --skip-kiosk-windows`).
 3. Copy `dist/djp-vms-<version>-offline/` to the USB disk. On site, check it: `sha256sum -c SHA256SUMS` (Linux)
    or compare a few with `Get-FileHash` (Windows).
 4. Ask the building vendor in advance (`docs/building-db.md`, "Still to confirm"): database host and port, a
    SELECT-only account, the image URL, and whether port 3306 is open from the VMS server.
-5. Rehearse once on a test VM with the same Windows version as the site. The Docker step is the one most likely to
-   surprise.
+5. Rehearse once on a test VM with the same Windows version as the site (`SERVER-2022-CHECKLIST.md` B1).
 
 | Bundle folder | What |
 |---|---|
-| `deploy/server-windows/images/` | The server images (API, web, PostgreSQL): `install.cmd` loads them instead of building |
+| `deploy/server-windows/offline/` | PostgreSQL 16, Python 3.12 (NuGet zip), the API's Windows wheels, Caddy, WinSW, the Visual C++ runtime, the built web app |
 | `deploy/kiosk-linux/offline/` | Ubuntu 24.04 packages incl. Google Chrome (local apt repo), `uv`, the agent's wheels |
 | `deploy/kiosk-windows/offline/` | Python 3.12 installer, the agent's Windows wheels, the Plustek driver |
-| `deploy/docker-kit/debs/` | Docker Engine for an Ubuntu 24.04 VM (local apt repo) |
-| `deploy/docker-kit/windows/` | Docker Desktop + WSL package (only with `--with-docker-desktop`) |
-| `deploy/docker-kit/ubuntu-*.iso` | Ubuntu Server for a Hyper-V VM (only with `--with-ubuntu-iso`) |
 
 ## 2. Network checklist (ask the site's IT before the visit)
 | From | To | Port | For |
@@ -37,40 +33,23 @@ The server (and the kiosks) at the site have no internet. Everything they need c
 
 The VMS server needs a fixed IP. The kiosks find it by IP or by a DNS name the site provides.
 
-## 3. Server: Docker
-Which way depends on the server, so check it on the first visit (`winver`):
-
-| Server | Docker | Notes |
-|---|---|---|
-| Docker already installed (Linux containers) | use it | Nothing to add: `install.cmd` loads the images |
-| Windows 10/11, or Server 2022 | **Docker Desktop** from `docker-kit/windows/` | Install the WSL `.msi` first, then Docker Desktop, both offline. Docker Desktop needs a paid subscription for organisations over 250 people or USD 10 M turnover: check DJP's licensing before using it. Docker does not list Windows Server as a supported system for Docker Desktop |
-| Server 2019 (no WSL2), or Docker Desktop not allowed | **Hyper-V VM with Ubuntu 24.04** + Docker Engine from `docker-kit/debs/` | Most robust: the VM gets its own LAN IP and runs the same images. The server tools (`vms.ps1`) are Windows-only: in the VM, run the stack with `docker compose` directly (no menu, tasks or backups) |
-
-Docker Engine directly in WSL2 (without Docker Desktop) is not offered: ports inside WSL2 are only reachable from
-the Windows host itself, not from the kiosks, without extra port forwarding that has to be redone at every boot.
-
-Docker Engine in the Ubuntu VM, offline:
-```bash
-# from the bundle copied into the VM (e.g. /opt/djp-vms-offline)
-D=/opt/djp-vms-offline/deploy/docker-kit/debs
-echo "deb [trusted=yes] file:$D ./" | sudo tee /etc/apt/sources.list.d/djp-docker.list
-sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
-sudo rm /etc/apt/sources.list.d/djp-docker.list
-sudo docker load -i /opt/djp-vms-offline/deploy/server-windows/images/djp-vms-*.tar.gz
-```
+## 3. Server: Windows, native
+The server runs PostgreSQL, the API and Caddy directly on Windows as services: no Docker, WSL, Hyper-V or nested
+virtualisation, so a Windows Server 2022 VM works as it is (`deploy/server-windows/README.md`). Docker Desktop is
+not used: Docker does not support it on Windows Server, and in a VM it needs nested virtualisation.
 
 ## 4. Server: install
-`deploy\server-windows\README.md` §2: right-click `install.cmd` → Run as administrator. With `images\` present it
-loads them, starts the stack without building or pulling, and sets `VMS_VERSION` to this release. Note the **kiosk
-token** and **CA SHA-256** it prints.
+`deploy\server-windows\README.md` §2: right-click `install.cmd` → Run as administrator. It installs everything
+from `offline\` and needs no internet. Note the **kiosk token** and **CA SHA-256** it prints.
 
 ## 5. Integration values (Kartu Visitor)
 With the vendor's details at hand, on the server:
 ```powershell
 .\vms.ps1 building-setup     # or tools.cmd -> 12
 ```
-It asks for host, port, database, the SELECT-only user and password, then area, instansi, badge prefix and image URL,
-writes them to `.env`, restarts the API and runs the test. Test again any time with `.\vms.ps1 check-building`
+It asks for host, port, database, the SELECT-only user and password, then area, instansi, badge prefix and the image
+method, writes them to `.env`, restarts the API and runs the test. When the test passes it also saves their table
+layout (column names, no data) to `reports\building-layout-<date>.tsv`: bring that file back to the office. Test again any time with `.\vms.ps1 check-building`
 (tools.cmd → 11). The test is read only and shows codes and counts, never a visitor's name:
 
 ```
@@ -91,8 +70,8 @@ How to read it and tune the values:
    Leading zeros do not matter: `VST-0016` is found when the visitor types `16`.
 3. *visitor_checkOut values*: the most common value for people still inside must be `0000-00-00 00:00:00`. If it is
    something else (empty, `NULL`), tell the developers: the lookup's "not checked out" rule must change.
-4. *Images* FAIL: their image paths are not served over HTTP. Leave the image URL empty (the kiosk photographs the
-   card) and ask the vendor about a read-only file share.
+4. *Images*: every method that has its values is tried; set the one marked `works` as the method in use. If none
+   works, the kiosk photographs the card instead.
 5. *Account rights* FAIL: the account can write. Ask the vendor for a SELECT-only account (the VMS still opens every
    session READ ONLY, but the account is the real guarantee).
 
@@ -103,7 +82,7 @@ How to read it and tune the values:
 | Windows 10/11 | `deploy/kiosk-windows/install.cmd` (Run as administrator) | none; the driver installer and calibration need clicks (README) |
 
 ## 7. Acceptance test on site
-1. `.\vms.ps1 health` (tools.cmd → 1): all containers up, API version and schema shown, disk OK.
+1. `.\vms.ps1 health` (tools.cmd → 1): all three services running, API version and schema shown, disk OK.
 2. Admin: `https://<server>/admin` from a desk PC, log in.
 3. Each kiosk: the start screen opens full screen; *Mulai* → card choice shows **Kartu Visitor gedung** when §5 is set.
 4. Scan a KTP on each kiosk (Linux: card pulled in by itself; Windows: see its README if the button is needed).
