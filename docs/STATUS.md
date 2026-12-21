@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-18. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
+Last updated: 2026-12-21. Version 0.4.0 (`VERSION`) on branch `dev`; `main` is still 0.3.0 (`3ac71b9`, PR #1).
 Demo: `https://demo-vms.app-cube.tech` runs 0.4.0 (see `deploy/README.md` → Demo instance).
 
 ## Where it stands
@@ -62,6 +62,26 @@ Tests on 2026-11-15:
   The install's questions after the database step were answered by hand in the rehearsal (piped answers do not
   reach them); on site someone types them.
 
+- **Rehearsed on Windows Server 2022** (2026-12-19): two VMs on the site's subnet (Server 2022 without internet, and
+  an Ubuntu 25.04 copy of the building server), `install.cmd` started from the desktop with UAC on, answers typed by
+  hand. Passed: install, `building-setup`, `scripts/check_rehearsal.py` (scan with OCR, badge lookups, approve, check
+  in/out, report), backup, legacy cutover, reboot of both. Images passed over http, https (certificate trusted in
+  Windows), sftp (password, key, pinned host key) and inline. Not working: a Windows share (`file`) that needs a login,
+  since the API service cannot use a stored one.
+- Found and fixed there: `install.cmd` did nothing when double-clicked (quoting); `start`, `stop` and `tools.cmd` did
+  not ask for administrator rights; the suggested data drive could be a DVD or setup disk; the offline bundle
+  contained the developer's `backend/.env`.
+- **Made for a site without remote help** (2026-12-19): `vms.ps1 preflight` (runs first in `install`, changes nothing),
+  `vms.ps1 support` (one zip to take home, passwords masked), `logs\install-screen.log`, and
+  `deploy/building-fix-sftp.sh` for the building server (backup, automatic restore, `--undo`). Rehearsed as a true first
+  install into empty folders, including one that broke halfway and was started again.
+- **Kiosk installers rehearsed offline** (2026-12-19): Linux in an Ubuntu 24.04 container without a desktop; Windows on
+  the Server 2022 VM, driver included. Fixed in the Windows one: it could never fetch our certificate (PowerShell 5.1
+  cannot run a script block as certificate callback), it hung after the Plustek setup (tray programs stay running), and
+  a second run offered to uninstall the driver.
+- **Legacy cutover script**: `deploy/legacy/migrate.sh` (guide beside it) adds the old data to a backup of the new
+  server, so its users, kiosks and visits are kept. Run on the 2026-10-21 data.
+
 Tests on 2026-11-28: backend 364 passed, agent 28 passed; ruff and pyright clean; frontend build clean; both e2e
 scripts passed. A three-agent QA pass (backend, browser UI, deploy) found about 30 issues; all fixed except the two the
 owner decided to keep (badge lookup data, no Linux server tools).
@@ -70,10 +90,28 @@ Not tested yet, needs the site or hardware:
 - the real building database and its image server. Surveyed on site 2026-12-11: real formats in the code (area
   `A-0003`, badge `VST-0016`, image paths), read-only DB account works; SFTP fix, HTTP test and our-server setup
   still to do: `deploy/BUILDING-SERVER-RECON.md` "Progress";
-- the native install on Windows **Server 2022** itself (rehearsed on Windows 11 only), and one install typed by hand
-  in a normal console (the rehearsal ran over SSH);
 - the Windows scanner agent on a real D600 Plus (`deploy/kiosk-windows/README.md` §5);
 - the full offline bundle with the kiosk parts (the server part was built and installed on 2026-12-18).
+
+- **Server program moved out of the bundle** (2026-12-20): `install` copies it to `C:\Program Files\DJP VMS` (compiled
+  API, administrators only) and the bundle can be deleted afterwards. The bundle no longer holds backend, frontend or
+  docs sources; `build-bundle.sh --refresh` updates an existing one without downloads. Backups run nightly (14 daily,
+  12 monthly). `building-setup` has the site's values as defaults and opens the outgoing ports; `-` turns it off.
+  `restart` issues a new certificate (one made under a wrong clock was kept). Rehearsed on the Server 2022 VM: update
+  of the old layout, clean install from a read-only bundle, interrupted and resumed, repeated, bundle deleted, reboot,
+  nightly task as SYSTEM with clean-up, restore, building link, desktop launchers, `check_rehearsal.py`.
+
+## Site install (2026-12-21)
+- Server installed natively on Server 2022 (10.247.251.199). `install.cmd` crashed on `import rapidocr_onnxruntime`
+  (0xC0000005): the old VC++ runtime counted as installed. Fixed by running the bundled `vc_redist.x64.exe` by hand;
+  `Install-Runtime` in `vms.ps1` still checks only the registry flag (open).
+- Building server: `vms_ro` restricted to sftp (`deploy/building-fix-sftp.sh`); MariaDB stalled on reverse DNS
+  (2013 timeouts) until the VMS server was added to its `/etc/hosts`.
+- Kiosk: WIA did not find the D600 (driver calls it "Sheetfed Scanner(7C8)") and fed cards out the back. The kiosk now
+  scans with the replay driver through UsbDk (`scanner_mode` replay, the default); card returned out the front.
+- Open: (1) after the card is grabbed the user still has to click before the scan finishes (page or scanner unclear);
+  (2) the UsbDk MSI fails with 1618 when another install runs: the installer should wait and retry; (3) the kiosk
+  on site has the WIA fallback with Pages=0, fixed on `dev` after the drive was made.
 
 ## Branches
 | Branch | Use |
