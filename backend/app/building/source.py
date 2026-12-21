@@ -318,8 +318,11 @@ def _diagnose_images(value: str) -> list[tuple[bool | None, str, str]]:
                       f"{'works' if ok else 'nothing'}: {where[mode]}"))  # fmt: skip
     if s.building_sftp_user:
         key = sftp_host_key()
-        pinned = "pinned" if s.building_sftp_host_key else "set VMS_BUILDING_SFTP_HOST_KEY to this to pin it"
-        steps.append((None, "SFTP host key", f"{key} ({pinned})" if key else "server not reachable"))
+        pin = (s.building_sftp_host_key or "").strip()
+        note = ("set VMS_BUILDING_SFTP_HOST_KEY to this to pin it" if not pin else "pinned" if key == pin
+                else f"NOT the pinned {pin}: images refused until their IT confirms the new key")  # fmt: skip
+        wrong = bool(key and pin and key != pin)
+        steps.append((False if wrong else None, "SFTP host key", f"{key} ({note})" if key else "server not reachable"))
     if s.building_media_mode not in working:
         hint = f"set VMS_BUILDING_MEDIA_MODE={working[0]}" if working else "the kiosk photographs the card instead"
         steps.append((None, "Images", f"the mode in use gets nothing: {hint}"))

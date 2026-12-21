@@ -121,6 +121,17 @@ def test_sftp_host_key_pin(sftp, monkeypatch):
     assert building.fetch_image(VALUE, "sftp") is None
 
 
+@pytest.mark.parametrize(("pin", "passed", "says"), [
+    (None, None, "to pin it"), ("SHA256:same", None, "(pinned)"), ("SHA256:other", False, "NOT the pinned"),
+])  # fmt: skip
+def test_diagnosis_names_a_changed_host_key(media, monkeypatch, pin, passed, says):
+    monkeypatch.setattr(get_settings(), "building_sftp_user", "vms_ro")
+    monkeypatch.setattr(get_settings(), "building_sftp_host_key", pin)
+    monkeypatch.setattr(building, "sftp_host_key", lambda: "SHA256:same")
+    steps = {what: (ok, detail) for ok, what, detail in building._diagnose_images(VALUE)}
+    assert steps["SFTP host key"][0] is passed and says in steps["SFTP host key"][1]
+
+
 def test_diagnosis_tries_every_mode_and_names_the_one_that_works(media, monkeypatch):
     monkeypatch.setattr(get_settings(), "building_media_dir", str(media))
     steps = {what: (ok, detail) for ok, what, detail in building._diagnose_images(VALUE)}
