@@ -19,6 +19,7 @@ class SchemaOutOfDate(RuntimeError):
 def alembic_config(url: str | None = None) -> Config:
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    cfg.set_main_option("sourceless", "true")  # the Windows server gets compiled files only; without this: no revisions
     if url:
         cfg.set_main_option("sqlalchemy.url", url)
     return cfg
