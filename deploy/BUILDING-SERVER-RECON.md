@@ -4,9 +4,9 @@ One visit to their server should bring back everything the VMS needs to read the
 database lives, how to log in to it, which values mean "DJP", the badge format, and how to fetch the face and
 ID card photos. `building-recon.sh` collects it into one `.txt` file. It changes nothing on their server.
 
-## Progress (2026-12-11), resume here
+## Progress (2026-12-11, updated 2026-12-21 on site), resume here
 
-Their server: Ubuntu 25.04, `10.254.10.30`, WIB clock, ufw off. All commands below run **on their server** as root
+Their server: Ubuntu 25.04, `10.254.10.30`, WIB clock, ufw off on 2026-12-11; ufw rules for 3306 and 8022 added 2026-12-21 (check `ufw status`). All commands below run **on their server** as root
 unless marked otherwise. `A=/mnt/8227c8f0-0d7f-47de-a0b7-1f2586d2ef02/vms_kpdjp` (their app folder).
 
 | Item | Found | State |
@@ -21,24 +21,28 @@ unless marked otherwise. `A=/mnt/8227c8f0-0d7f-47de-a0b7-1f2586d2ef02/vms_kpdjp`
 | Face image | `visitor_imgreal = dir_uploads/visitor/area_3/webcam/<NAME>-<hex>.png` (spaces, apostrophes) | code handles it |
 | Card image | `visitor_imgktp` = file name only (`-47FLxwMXRJ.jpg`), file in `area_3/card/` | code adds the folder |
 | SSH | port 8022, ED25519 `SHA256:Gf8mXd5poutV0BE8SewAJctYmEfEo8oTpQdpKj33ses` | known |
-| Photo user | Linux `vms_ro`, nologin shell, read ACL on `$A/dir_uploads` | **SFTP fails**: see 1 |
+| Photo user | Linux `vms_ro`, nologin shell, read ACL on `$A/dir_uploads`, read-only SFTP | done 2026-12-21: `sftp>` works, `area_3/webcam` and `area_3/card` readable |
+| HTTP images | `https://` and `http://` (with `Host: vms.local`) both 404 for real photo paths | ruled out 2026-12-21: use `sftp` |
 
 ### Still to do
-1. **SFTP fix.** Login works, then fails with `Received message too long 1416128883` ("This" from nologin's
+1. **SFTP fix: done 2026-12-21.** The script was not on their server (the bundle goes to our Windows server; copy
+   `deploy/building-fix-sftp.sh` across first). It was done by hand instead: backup to `sshd_config.bak-vms`, the
+   same `Match User vms_ro` block appended with `printf` (a pasted heredoc hung at `>`), `sshd -t`, restart. Kept
+   below for a reinstall. (Rehearsed 2026-12-19 on an Ubuntu 25.04 VM set up like theirs: the same error number before, files
+   readable and writes refused after.) Login works, then fails with `Received message too long 1416128883` ("This" from nologin's
    "This account is currently not available"): their SSH runs SFTP through the user's shell. Give `vms_ro` the
    built-in read-only SFTP:
    ```bash
-   cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak-vms
-   printf '\nMatch User vms_ro\n    ForceCommand internal-sftp -R\n    AllowTcpForwarding no\n    X11Forwarding no\n    PermitTTY no\n' >> /etc/ssh/sshd_config
-   sshd -t && systemctl restart ssh
-   sftp -P 8022 vms_ro@10.254.10.30        # then: ls $A/dir_uploads/visitor/area_3/card (type the path), bye
+   sudo bash building-fix-sftp.sh          # in deploy/ of the bundle; keeps a backup, restores it if anything fails
+   sftp -P 8022 vms_ro@127.0.0.1           # 'sftp>' must appear; type bye
    ```
-   On a `sshd -t` error: `cp /etc/ssh/sshd_config.bak-vms /etc/ssh/sshd_config`.
-   Also: the photo password is under 8 characters, set a longer one with `passwd vms_ro`.
-2. **HTTP test** (not tried yet; it may beat SFTP):
+   Ask their IT first (it restarts SSH on their production server) and keep a second session open.
+   `sudo bash building-fix-sftp.sh --undo` puts their settings back.
+   Photo password: a longer one was set by 2026-12-21 (on the handover sheet, not here).
+2. **HTTP test: done 2026-12-21, every line 404, HTTP is out.** Kept for a recheck:
    ```bash
    curl -k -sI "https://10.254.10.30/dir_uploads/visitor/area_3/card/-47FLxwMXRJ.jpg" | head -5
-   curl -sI "https://10.254.10.30/dir_uploads/visitor/area_3/card/-47FLxwMXRJ.jpg" | head -3; echo "exit=$?"
+   curl -sI "https://10.254.10.30/dir_uploads/visitor/area_3/card/-47FLxwMXRJ.jpg" | head -3; echo "exit=${PIPESTATUS[0]}"
    echo | openssl s_client -connect 10.254.10.30:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates
    F=$(ls $A/dir_uploads/visitor/area_3/webcam | head -1); curl -k -s -o /dev/null -w "%{http_code} %{content_type}\n" "https://10.254.10.30/dir_uploads/visitor/area_3/webcam/${F// /%20}"
    curl -s -o /dev/null -w "%{http_code} %{content_type}\n" -H "Host: vms.local" "http://10.254.10.30/dir_uploads/visitor/area_3/card/-47FLxwMXRJ.jpg"
@@ -46,7 +50,7 @@ unless marked otherwise. `A=/mnt/8227c8f0-0d7f-47de-a0b7-1f2586d2ef02/vms_kpdjp`
    | Result | Then |
    |---|---|
    | last line `200` | plain HTTP via aaPanel nginx; code change: send `Host: vms.local` |
-   | line 1 `200`, line 2 `exit=60` | HTTPS with an untrusted certificate; code change: a setting for their certificate file (never "skip the check") |
+   | line 1 `200`, line 2 `exit=60` | HTTPS with an untrusted certificate; no code change: import their certificate on our server (`Import-Certificate -CertStoreLocation Cert:\LocalMachine\Root`), then `http` with `https://10.254.10.30` (rehearsed). The certificate must name that IP; if not, use SFTP |
    | line 1 not `200` | HTTP is out, use SFTP |
 
    If line 1 is `200`, their ID card photos download without a login from anyone on the LAN: tell the vendor.
@@ -63,8 +67,8 @@ unless marked otherwise. `A=/mnt/8227c8f0-0d7f-47de-a0b7-1f2586d2ef02/vms_kpdjp`
    ```
 5. **On our VMS server** (Windows Server 2022, PowerShell): `Test-NetConnection 10.254.10.30 -Port 3306` and
    `-Port 8022`, then `.\vms.ps1 building-setup`: host `10.254.10.30`, port 3306, `vms_kpdjpnew`, user `vms_ro`,
-   area `A-0003`, instansi empty, prefix `VST-`, image method `sftp` (port 8022, folder `$A` written out) or `http`
-   per step 2. Then `.\vms.ps1 check-building` until every line is OK, and pin the SFTP host key it shows.
+   area `A-0003`, instansi empty, prefix `VST-`, image method `sftp` (port 8022, folder `$A` written out). Both
+   ports must pass the server's own firewall and any network firewall between the two subnets. Then `.\vms.ps1 check-building` until every line is OK, and pin the SFTP host key it shows.
 6. **Acceptance:** a real lobby badge from today through the kiosk: a known NIK (our data, no fetch) and a new one
    (their data and both images).
 
