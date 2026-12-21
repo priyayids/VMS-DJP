@@ -6,6 +6,7 @@
 | [`kiosk-linux/`](kiosk-linux/README.md) | Each kiosk PC: Debian/Ubuntu (scanner agent, kiosk browser) | `sudo ./install.sh` |
 | [`kiosk-windows/`](kiosk-windows/README.md) | A kiosk PC on Windows 10/11 (scanner agent over the official driver) | `install.cmd` |
 | [`offline/`](OFFLINE.md) | The offline bundle for sites without internet, and the deploy plan | `deploy/OFFLINE.md` |
+| [`legacy/`](legacy/README.md) | Moving the old system's data to the new server (once, on an office Linux PC) | `migrate.sh` |
 | `dev/` | Developer machines only: local PostgreSQL | `docker compose -f deploy/dev/compose.yml up -d --wait` |
 
 Order for a new site (no internet on site: build the bundle first, `OFFLINE.md`):
@@ -17,7 +18,7 @@ Order for a new site (no internet on site: build the bundle first, `OFFLINE.md`)
  Kiosk PC (Ubuntu)                          Server (Windows services)
  ┌───────────────────────────────┐   HTTPS   ┌──────────────────────────────────┐
  │ Chrome kiosk ─────────────────┼──────────▶│ web (Caddy) ─▶ api ─▶ db         │
- │   │ http://127.0.0.1:8765     │           │ monthly backup ─▶ D:\VMS-Backups │
+ │   │ http://127.0.0.1:8765     │           │ nightly backup ─▶ D:\VMS-Backups │
  │   ▼                           │           └──────────────────────────────────┘
  │ vms-agent ─USB─▶ D600 scanner │
  └───────────────────────────────┘
