@@ -260,3 +260,19 @@ def test_d600_is_found_by_usb_vendor_when_wia_names_it_generically():
     assert w.is_d600(_info(Name="Plustek MobileOffice D600 Plus"))
     assert not w.is_d600(_info(**{"Name": "HP ScanJet", "PnP ID String": r"\\?\usb#vid_03f0&pid_1234"}))
 
+
+def test_windows_replay_mode_runs_the_replay_driver_through_win_scan(monkeypatch):
+    import sys
+
+    import uvicorn
+
+    from vms_agent import main
+
+    seen = {}
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("VMS_AGENT_WINDOWS_MODE", "replay")
+    monkeypatch.setattr(main, "create_app", lambda driver, origins: seen.setdefault("driver", driver))
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    main.run()
+    d = seen["driver"]
+    assert isinstance(d, main.LinuxReplayDriver) and d.script == main.WIN_SCAN and d.script.is_file()

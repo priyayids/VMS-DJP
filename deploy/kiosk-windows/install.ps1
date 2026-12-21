@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param([string]$Server, [string]$Token, [string]$User, [string]$CaSha256,
-    [ValidateSet('', 'auto', 'wia', 'button')][string]$ScannerMode = '')
+    [ValidateSet('', 'replay', 'auto', 'wia', 'button')][string]$ScannerMode = '')
 
 $ErrorActionPreference = 'Stop'
 $Here = $PSScriptRoot
@@ -104,6 +104,26 @@ if (Test-Wia) {
     }
 }
 
+# UsbDk (Red Hat): lets the agent's replay driver (default mode) open the D600 while the Plustek driver stays
+# installed; it takes the scanner only during a scan, then hands it back. Card in, scanned, returned out the front.
+$usbdk = Join-Path $env:ProgramFiles 'UsbDk Runtime Library\UsbDkHelper.dll'
+$msi = Get-ChildItem $Offline -Filter 'UsbDk_*_x64.msi' | Select-Object -First 1
+if ((Get-Service UsbDk -ErrorAction SilentlyContinue) -and (Test-Path $usbdk)) { Say 'UsbDk already installed' }
+elseif (-not $msi) { Warn 'offline\UsbDk_*_x64.msi is missing: only the WIA/button modes will work.' }
+else {
+    Say 'Installing UsbDk (USB access for the scanner agent, up to 3 minutes)'
+    # /fa repairs a half-finished earlier install. Its helper can hang restarting the USB stack (seen in a VM):
+    # the driver is in by then, and a restart finishes it.
+    $op = if (Get-Service UsbDk -ErrorAction SilentlyContinue) { '/fa' } else { '/i' }
+    $p = Start-Process msiexec.exe -ArgumentList $op, "`"$($msi.FullName)`"", '/qn', '/norestart' -PassThru
+    if (-not $p.WaitForExit(180000)) {
+        Get-Process UsbDkInstHelper, msiexec -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Warn 'UsbDk setup did not finish: restart Windows, then run this installer again.'
+    } elseif ($p.ExitCode -notin 0, 3010) { Warn "UsbDk setup failed (exit $($p.ExitCode)): only the WIA/button modes will work." }
+}
+# libusb looks for the helper on the system path; this copy is the setup tested on 2026-12-21
+if (Test-Path $usbdk) { Copy-Item $usbdk "$env:SystemRoot\System32\" -Force -ErrorAction SilentlyContinue }
+
 # --- Server -------------------------------------------------------------------------------------------------
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 if (-not $Server) { $Server = Read-Host 'Server address (e.g. https://vms.djp.local or https://10.10.1.20)' }
@@ -148,7 +168,7 @@ while ($true) {
 
 # --- Settings (the token is a secret: only the kiosk user and administrators read it) -------------------------
 New-Item -ItemType Directory -Force $ConfDir | Out-Null
-if (-not $ScannerMode) { $ScannerMode = 'auto' }
+if (-not $ScannerMode) { $ScannerMode = 'replay' }
 @{ server = $Server; token = $Token; user = $User; origin = $origin; scanner_mode = $ScannerMode } | ConvertTo-Json | Set-Content $Conf -Encoding ASCII
 & icacls $Conf /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F' "${User}:R" | Out-Null
 

@@ -20,15 +20,19 @@ REASONS = {
 }
 
 
+WIN_SCAN = Path(__file__).resolve().parent / "win_scan.py"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="VMS_AGENT_")
     allowed_origins: str = "https://localhost"  # comma list: the kiosk site(s) allowed to call this agent
     port: int = 8765
     script: Path = Path(__file__).resolve().parents[1] / "driver_linux" / "scan.py"
     python: str | None = None
-    # Windows only (driver_windows.py): wia = the agent starts the scan, button = the visitor presses the scanner's
-    # button (DocAction), auto = WIA, falling back to the button after a WIA failure.
-    windows_mode: Literal["wia", "button", "auto"] = "auto"
+    # Windows only: replay = the Linux replay driver through UsbDk (win_scan.py: card pulled in, scanned, returned
+    # out the front); wia = the agent starts a WIA scan (card leaves out the back), button = the visitor presses the
+    # scanner's button (DocAction), auto = WIA, falling back to the button after a WIA failure (driver_windows.py).
+    windows_mode: Literal["replay", "wia", "button", "auto"] = "auto"
     scandoc: Path = Path(r"C:\Users\Public\Documents\ScanDoc")
 
 
@@ -86,10 +90,12 @@ def run() -> None:
     import uvicorn
 
     s = Settings()
-    if sys.platform == "win32":
+    if sys.platform == "win32" and s.windows_mode == "replay":
+        driver: ScanDriver = LinuxReplayDriver(WIN_SCAN, s.python or sys.executable)
+    elif sys.platform == "win32":
         from vms_agent.driver_windows import WindowsDriver
 
-        driver: ScanDriver = WindowsDriver(s.windows_mode, s.scandoc)
+        driver = WindowsDriver(s.windows_mode, s.scandoc)
     else:
         driver = LinuxReplayDriver(s.script, s.python or sys.executable)
     origins = [o.strip() for o in s.allowed_origins.split(",") if o.strip()]

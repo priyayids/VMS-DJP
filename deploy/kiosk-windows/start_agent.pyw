@@ -14,7 +14,7 @@ if log_file.exists() and log_file.stat().st_size > 2_000_000:  # keep one older 
 sys.stdout = sys.stderr = open(log_file, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
 conf = json.loads((conf_dir / "kiosk.json").read_text())
 os.environ.setdefault("VMS_AGENT_ALLOWED_ORIGINS", conf["origin"])
-os.environ.setdefault("VMS_AGENT_WINDOWS_MODE", conf.get("scanner_mode") or "auto")
+os.environ.setdefault("VMS_AGENT_WINDOWS_MODE", conf.get("scanner_mode") or "replay")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import time  # noqa: E402

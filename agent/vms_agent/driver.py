@@ -33,8 +33,13 @@ def _find_device() -> object | None:
     import usb.core
 
     try:
-        return usb.core.find(idVendor=VENDOR, idProduct=PRODUCT)
-    except usb.core.NoBackendError:
+        backend = None
+        if sys.platform == "win32":  # no libusb on Windows' PATH: the one shipped in libusb_package (win_scan.py)
+            import libusb_package
+
+            backend = libusb_package.get_libusb1_backend()
+        return usb.core.find(idVendor=VENDOR, idProduct=PRODUCT, backend=backend)
+    except (usb.core.NoBackendError, ImportError):
         return None
 
 

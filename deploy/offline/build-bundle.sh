@@ -18,6 +18,7 @@ OUT="$ROOT/dist/djp-vms-$VERSION-offline"
 PYTHON_WIN=3.12.10  # last 3.12 release with a Windows installer
 PYTHON_WIN_URL="https://www.python.org/ftp/python/$PYTHON_WIN/python-$PYTHON_WIN-amd64.exe"
 PLUSTEK_URL="https://d3b63i9tvm4mo6.cloudfront.net/downloads/english/driver/MobileOfficeD600Plus_V6066_7L.zip"
+USBDK_URL="https://github.com/daynix/UsbDk/releases/download/v1.00-22/UsbDk_1.0.22_x64.msi"
 UV_VERSION=$(uv --version | awk '{print $2}')
 UV_URL="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
 UBUNTU_IMAGE=ubuntu:24.04  # kiosks: Ubuntu 24.04 LTS
@@ -178,6 +179,7 @@ if [ "$KWIN" = 1 ]; then
   say "Windows kiosk: Python $PYTHON_WIN, Plustek driver"
   fetch "$PYTHON_WIN_URL" "$W/python-$PYTHON_WIN-amd64.exe"
   fetch "$PLUSTEK_URL" "$W/plustek/$(basename "$PLUSTEK_URL")"
+  fetch "$USBDK_URL" "$W/$(basename "$USBDK_URL")"  # replay driver's USB access (install.ps1)
   say "Windows kiosk: the agent's wheels for Windows (cp312, win_amd64)"
   win_wheels "$ROOT/agent" "$W"
 fi
