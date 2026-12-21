@@ -10,6 +10,8 @@ Two ways, chosen per scan:
 the button for the rest of the agent's life, and `/status` says so, so the kiosk can tell the visitor to press it.
 """
 
+import contextlib
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -23,7 +25,8 @@ DEFAULT_SCANDOC = Path(r"C:\Users\Public\Documents\ScanDoc")
 
 # WIA constants (wia.h / WIA automation library)
 WIA_DEVICE_TYPE_SCANNER = 1
-FORMAT_JPEG = "{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"
+# BMP: the D600 driver offers only BMP (JPEG fails with E_INVALIDARG, seen 2026-12-21); to_jpeg converts it
+FORMAT_BMP = "{B96B3CAB-0728-11D3-9D7B-0000F81EF32E}"
 PROP_DOCUMENT_HANDLING_SELECT = 3088
 PROP_PAGES = 3096
 PROP_COLOR_INTENT = 6146
@@ -35,7 +38,10 @@ ERR_BUSY = -2145320954  # 0x80210006 WIA_ERROR_BUSY
 ERR_OFFLINE = -2145320955  # 0x80210005 WIA_ERROR_OFFLINE
 ERR_DISCONNECTED = -2145320939  # 0x80210015 WIA_S_NO_DEVICE_AVAILABLE
 NAME_HINTS = ("d600", "plustek", "mobileoffice", "a6 duplex")
+# Plustek's USB vendor id, in WIA's "PnP ID String": the driver names the D600 "Sheetfed Scanner(7C8)", no hint above
+USB_VENDOR = "vid_07b3"
 POLL_SECONDS = 1.0
+log = logging.getLogger(__name__)
 
 
 def _hresult(e: BaseException) -> int | None:
@@ -62,33 +68,39 @@ class WiaBackend:
     def find(self) -> Any | None:
         """The D600's DeviceInfo, or None when it is off or not installed."""
         for info in self._manager().DeviceInfos:
-            if info.Type != WIA_DEVICE_TYPE_SCANNER:
-                continue
-            name = str(info.Properties("Name").Value).lower()
-            if any(h in name for h in NAME_HINTS):
+            if info.Type == WIA_DEVICE_TYPE_SCANNER and is_d600(info):
                 return info
         return None
 
     def scan_duplex(self) -> list[bytes]:
-        """One duplex feeder pass at 300 dpi colour: [face up, face down] as JPEG. Raises the COM error as is."""
+        """One duplex feeder pass at 300 dpi colour: [face up, face down] as BMP. Raises the COM error as is."""
         info = self.find()
         if info is None:
             raise ScanError(2)
         device = info.Connect()
-        # Pages 0 = everything in the feeder: whether this driver counts a duplex card as one page or two is not
-        # known without the unit, and 1 could stop before the back side.
-        for pid, value in ((PROP_DOCUMENT_HANDLING_SELECT, FEEDER | DUPLEX), (PROP_PAGES, 0)):
+        # Pages 1: the D600 driver rejects 0 ("all") with E_INVALIDARG (seen 2026-12-21); one duplex card is one page
+        for pid, value in ((PROP_DOCUMENT_HANDLING_SELECT, FEEDER | DUPLEX), (PROP_PAGES, 1)):
             _set(device.Properties, pid, value)
         item = device.Items(1)
         for pid, value in ((PROP_COLOR_INTENT, INTENT_COLOR), (PROP_X_DPI, 300), (PROP_Y_DPI, 300)):
             _set(item.Properties, pid, value)
-        faces = [bytes(item.Transfer(FORMAT_JPEG).FileData.BinaryData)]  # front; raises PAPER_EMPTY with no card
+        faces = [bytes(item.Transfer(FORMAT_BMP).FileData.BinaryData)]  # front; raises PAPER_EMPTY with no card
         try:
-            faces.append(bytes(item.Transfer(FORMAT_JPEG).FileData.BinaryData))  # back, from the same pass
+            faces.append(bytes(item.Transfer(FORMAT_BMP).FileData.BinaryData))  # back, from the same pass
         except Exception as e:
             # The card went through but no back side came: not "no card yet". A plain error marks WIA as failing.
             raise RuntimeError(f"WIA gave no back side (HRESULT {_hresult(e)})") from e
         return faces
+
+
+def is_d600(info: Any) -> bool:
+    """By USB vendor id, or by name for drivers that report one."""
+    text = []
+    for key in ("PnP ID String", "Name"):
+        with contextlib.suppress(Exception):  # a driver may not report the property at all
+            text.append(str(info.Properties(key).Value).lower())
+    joined = " ".join(text)
+    return USB_VENDOR in joined or any(h in joined for h in NAME_HINTS)
 
 
 def _set(props: Any, pid: int, value: int) -> None:
@@ -195,6 +207,7 @@ class WindowsDriver:
                     raise ScanError(2) from None
                 if code == ERR_BUSY:
                     raise ScanError(4) from None
+                log.warning("WIA scan failed: HRESULT %s (%s)", hex((code or 0) & 0xFFFFFFFF), e)  # no image data in e
                 if self.mode == "auto":
                     self._wia_failed = True  # from now on the button; /status tells the kiosk
                 raise ScanError(5) from None

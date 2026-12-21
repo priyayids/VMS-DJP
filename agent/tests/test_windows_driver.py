@@ -202,6 +202,7 @@ class _Item:
         self.faces = faces
 
     def Transfer(self, fmt):  # noqa: N802  (WIA's name)
+        assert fmt == w.FORMAT_BMP  # the D600 driver rejects JPEG
         r = self.faces.pop(0)
         if isinstance(r, BaseException):
             raise r
@@ -232,7 +233,7 @@ def test_wia_backend_sets_feeder_duplex_all_pages_and_returns_both_sides():
     b, device = _backend([_jpeg("red"), _jpeg("blue")])
     faces = b.scan_duplex()
     props = {p.PropertyID: p.Value for p in device.Properties}
-    assert len(faces) == 2 and props == {w.PROP_DOCUMENT_HANDLING_SELECT: w.FEEDER | w.DUPLEX, w.PROP_PAGES: 0}
+    assert len(faces) == 2 and props == {w.PROP_DOCUMENT_HANDLING_SELECT: w.FEEDER | w.DUPLEX, w.PROP_PAGES: 1}
 
 
 def test_missing_back_side_is_a_wia_failure_not_no_card(tmp_path):
@@ -241,3 +242,21 @@ def test_missing_back_side_is_a_wia_failure_not_no_card(tmp_path):
     with pytest.raises(ScanError) as e:
         d.scan(timeout=30)
     assert e.value.code == 5 and d.active_mode() == "button"
+
+
+def _info(**props):
+    def get(self, key):
+        if key not in props:
+            raise KeyError(key)  # like a COM error for a property the driver does not report
+        return _Prop(0, props[key])
+
+    return type("Info", (), {"Properties": get})()
+
+
+def test_d600_is_found_by_usb_vendor_when_wia_names_it_generically():
+    # seen on the unit 2026-12-21: WIA lists the D600 Plus as "Sheetfed Scanner(7C8)"
+    assert w.is_d600(_info(**{"Name": "Sheetfed Scanner(7C8)",
+                              "PnP ID String": r"\\?\usb#vid_07b3&pid_1808#1#{6bdd1fc6}"}))  # fmt: skip
+    assert w.is_d600(_info(Name="Plustek MobileOffice D600 Plus"))
+    assert not w.is_d600(_info(**{"Name": "HP ScanJet", "PnP ID String": r"\\?\usb#vid_03f0&pid_1234"}))
+

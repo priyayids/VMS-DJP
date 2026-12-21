@@ -57,6 +57,10 @@ if (-not (Test-Path $python)) {
     if (($proc.ExitCode -notin @(0, 3010)) -or -not (Test-Path $python)) { Fail "Python setup failed (exit $($proc.ExitCode)); a Python 3.12 already installed elsewhere can block TargetDir: uninstall it first." }
 }
 $agent = Join-Path $Root 'agent'
+# An update must not leave the old agent running: Start-ScheduledTask below does nothing while it still runs.
+Stop-ScheduledTask -TaskName $TaskAgent -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' or Name='python.exe'" |
+    Where-Object { $_.CommandLine -like '*start_agent.pyw*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 & robocopy $AgentSrc $agent /MIR /XD .venv __pycache__ .pytest_cache .ruff_cache tests driver_linux /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { Fail "Copying the agent failed (robocopy $LASTEXITCODE)." }
 $venv = Join-Path $agent '.venv'
@@ -68,13 +72,18 @@ if ($LASTEXITCODE) { Fail 'Installing the agent packages from offline\wheels fai
 function Test-Wia {
     try {
         foreach ($d in (New-Object -ComObject WIA.DeviceManager).DeviceInfos) {
+            # By USB vendor id too: the driver names the D600 "Sheetfed Scanner(7C8)" (seen 2026-12-21)
             if ($d.Properties.Item('Name').Value -match 'D600|Plustek|MobileOffice|A6 Duplex') { return $true }
+            try { if ($d.Properties.Item('PnP ID String').Value -match 'vid_07b3') { return $true } } catch { }
         }
     } catch { }
     return $false
 }
 if (Test-Wia) {
     Say 'Plustek scanner found in WIA: driver installed'
+} elseif (Test-Path "${env:ProgramFiles(x86)}\Plustek\Plustek MobileOffice A6 Duplex Series\DocuAction.exe") {
+    # Not started again: run a second time, the vendor's setup offers to uninstall the driver.
+    Warn 'The Plustek driver is installed, but Windows does not see the scanner: plug it in, hold its button 3 s (light green), and restart Windows once.'
 } else {
     $zip = Get-ChildItem $Offline -Filter 'MobileOfficeD600Plus*.zip' -Recurse | Select-Object -First 1
     if (-not $zip) { Warn 'offline\plustek\MobileOfficeD600Plus_*.zip is missing: install the driver by hand.' }
@@ -87,10 +96,11 @@ if (Test-Wia) {
         Write-Host '  1. Scanner plugged in and ON (hold the button 3 s, light green) before you continue.'
         Write-Host '  2. English > Next > keep all four features (Driver, DocAction, DocTWAIN, WIA) > Install.'
         Write-Host '  3. Calibration: insert the striped calibration sheet face up, Start, Finish.'
-        Write-Host '  4. Restart LATER (this script continues).'
+        Write-Host '  4. Last page: choose "No, I will restart my computer later" ("Yes" is preselected), then Finish.'
         Read-Host 'Press Enter to open the installer'
-        Start-Process $exe.FullName -Wait
-        if (-not (Test-Wia)) { Warn 'The scanner is not listed in WIA yet: turn it on, or restart Windows, then run this again.' }
+        # Not -Wait: it also waits for the tray program the driver leaves running, so it would never return.
+        (Start-Process $exe.FullName -PassThru).WaitForExit()
+        if (-not (Test-Wia)) { Warn 'The scanner is not listed in WIA yet: turn it on and restart Windows once.' }
     }
 }
 
@@ -103,15 +113,13 @@ $origin = ([uri]$Server).GetLeftPart([UriPartial]::Authority)
 
 Say "Trusting the server's certificate authority"
 # Fetched unverified (it is what makes verification possible); the fingerprint check below is what protects it.
-[Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
-try {
-    # -DisableKeepAlive: the verified checks below must open a new connection, not reuse this unverified one.
-    $pem = (Invoke-WebRequest "$Server/vms-root.crt" -UseBasicParsing -TimeoutSec 5 -DisableKeepAlive).Content
-} catch { $pem = $null }
-[Net.ServicePointManager]::ServerCertificateValidationCallback = $null
+# curl.exe (part of Windows): PowerShell 5.1 cannot run a { $true } certificate callback on .NET's network threads.
+$tmp = Join-Path $env:TEMP 'djp-vms-root.crt'
+Remove-Item $tmp -ErrorAction SilentlyContinue
+& "$env:SystemRoot\System32\curl.exe" -sfk --max-time 5 "$Server/vms-root.crt" -o $tmp
+if ($LASTEXITCODE -notin 0, 22) { Fail "No server answers at $Server (curl $LASTEXITCODE). Check the address, the network cable and port 443." }   # 22: answers, no such file
+$pem = if (Test-Path $tmp) { Get-Content $tmp -Raw }
 if ($pem -and "$pem" -match 'BEGIN CERTIFICATE') {
-    $tmp = Join-Path $env:TEMP 'djp-vms-root.crt'
-    Set-Content $tmp $pem -Encoding ASCII
     $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $tmp
     $sha = [Security.Cryptography.SHA256]::Create()
     $fp = ($sha.ComputeHash($cert.RawData) | ForEach-Object { $_.ToString('X2') }) -join ''

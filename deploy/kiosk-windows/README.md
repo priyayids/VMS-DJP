@@ -27,7 +27,7 @@ Right-click `deploy\kiosk-windows\install.cmd` → **Run as administrator**. It 
 | Question | Answer |
 |---|---|
 | Windows user | The kiosk's auto-logon user |
-| Plustek driver | Scanner **on** first (hold the button 3 s, light green). English → Next → keep all four features (Driver, DocAction, DocTWAIN, WIA) → Install → calibration with the striped sheet face up → Finish → restart **later** |
+| Plustek driver | Scanner **on** first (hold the button 3 s, light green). English → Next → keep all four features (Driver, DocAction, DocTWAIN, WIA) → Install → calibration with the striped sheet face up → last page: pick **No, I will restart my computer later** (Yes is preselected) → Finish |
 | Server address | e.g. `https://10.10.1.20` |
 | CA SHA-256 | Compare with the value the server installer printed |
 | Kiosk token | The `kiosk_...` token |
@@ -65,6 +65,7 @@ focus). To always use the button: run `install.ps1 -ScannerMode button` again, t
 |---|---|
 | Kiosk says the scanner service is not running | Task Scheduler → *DJP VMS - Scanner agent* → Run; log `C:\ProgramData\DJP-VMS\agent.log` |
 | "Scanner is off" | Hold the scanner button 3 s until green; Device Manager lists it under *Imaging devices* |
+| "Confirm Uninstall" when starting the Plustek setup by hand | The driver is already installed: Cancel. `install.cmd` skips it by itself |
 | Camera prompt | `edge://policy` must list `VideoCaptureAllowedUrls` with the server |
 | Certificate warning | Run the installer again (it re-imports the CA); the server name/IP must be in `VMS_SITE_ADDRESS` |
 | Stripes or colour cast in scans | Clean the slot, run the Plustek **Calibration Wizard** again |
