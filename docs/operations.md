@@ -8,7 +8,7 @@ After go-live the VMS keeps the raw data for two monthly reports and writes each
 Both files only read data. Fill the empty columns (cause, action, resolution), add your narrative, and send them.
 
 ## Making a report (production server)
-In PowerShell, in `deploy\server-windows`:
+In PowerShell, in `C:\Program Files\DJP VMS`:
 ```powershell
 .\vms.ps1 report 2026-11            # reports\laporan-pemeliharaan-2026-11.xlsx
 .\vms.ps1 security-report 2026-11   # reports\laporan-keamanan-2026-11.xlsx
@@ -25,7 +25,7 @@ Elsewhere (dev): `vms-admin maintenance-report --month 2026-11 --out file.xlsx`,
 | Health check: app version, schema revision, database size, free disk on the media volume, kiosks seen in the last hour | table `health_check`, one row per hour, written by the API | 12 months (`VMS_OPS_RETENTION_DAYS`, default 365) |
 | Server errors (HTTP 5xx): time, request ID, method, path without query string, error type, first line of the message | table `server_error`, written when the error happens | 12 months |
 | Logins, failed logins, exports, ID views, account, key and token changes | table `audit_event` (Log Aktivitas) | not purged; the table refuses edits and deletes |
-| Backups | folder names and sizes in `VMS_BACKUP_DIR`, read by the API | as `BACKUP_KEEP` (12 monthly) |
+| Backups | folder names and sizes in `VMS_BACKUP_DIR`, read by the API | as `BACKUP_KEEP` (12 monthly) and `BACKUP_KEEP_DAILY` (14 daily) |
 | Request log: one JSON line per request (time, request ID, method, path, status, duration, IP) and full tracebacks | service log: `.\vms.ps1 logs api` (`logs\djp-vms-api.*.log`) | rolled at 10 MB x 10 files: short-term troubleshooting only |
 
 The query string never reaches a log or a table: kiosk and admin searches carry names and ID numbers. A server error

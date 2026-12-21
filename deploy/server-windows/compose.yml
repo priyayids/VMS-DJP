@@ -99,17 +99,6 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
-  # Only for the legacy cutover: `docker compose --profile legacy up -d legacy-mysql` (see README).
-  legacy-mysql:
-    image: mysql:5.7
-    profiles: [legacy]
-    environment:
-      MYSQL_ROOT_PASSWORD: ${LEGACY_MYSQL_PASSWORD:-legacy}
-      MYSQL_DATABASE: legacy
-    tmpfs: [/var/lib/mysql]   # the legacy copy lives in RAM only
-    volumes:
-      - ${LEGACY_DUMP:-./legacy/dump.sql}:/docker-entrypoint-initdb.d/dump.sql:ro
-
 volumes:
   pgdata:
   media:

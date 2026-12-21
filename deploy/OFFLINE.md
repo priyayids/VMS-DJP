@@ -39,12 +39,16 @@ virtualisation, so a Windows Server 2022 VM works as it is (`deploy/server-windo
 not used: Docker does not support it on Windows Server, and in a VM it needs nested virtualisation.
 
 ## 4. Server: install
-`deploy\server-windows\README.md` §2: right-click `install.cmd` → Run as administrator. It installs everything
-from `offline\` and needs no internet. Note the **kiosk token** and **CA SHA-256** it prints.
+In `deploy\server-windows`, right-click `install.cmd` → Run as administrator. It installs everything
+from `offline\` and needs no internet. It checks the server first and changes nothing if a line says FAIL
+(`.\vms.ps1 preflight` runs that check alone). If it cannot be solved there: `.\vms.ps1 support` makes one zip to take home. Note the **kiosk token** and **CA SHA-256** it prints.
+The program is then in `C:\Program Files\DJP VMS`; all later commands run there, and the bundle can be deleted from the server.
+Copy `.env` from that folder to a safe place: it is not in the backups.
 
 ## 5. Integration values (Kartu Visitor)
-With the vendor's details at hand, on the server:
+With the vendor's details at hand, on the server, in an administrator PowerShell:
 ```powershell
+cd 'C:\Program Files\DJP VMS'; Set-ExecutionPolicy -Scope Process Bypass
 .\vms.ps1 building-setup     # or tools.cmd -> 12
 ```
 It asks for host, port, database, the SELECT-only user and password, then area, instansi, badge prefix and the image
@@ -63,7 +67,8 @@ OK    Visits today: area A-0003 / instansi 61: 8, area A-0003 / instansi 64: 3, 
       visitor_checkOut values: 0000-00-00 00:00:00 (10), 2026-12-11 08:00:00 (1)
 OK    Images: sftp: works: sftp://vms_ro@10.254.10.30:8022/mnt/.../vms_kpdjp/dir_uploads/visitor/area_3/webcam/...
 ```
-How to read it and tune the values:
+The site's values (survey 2026-12-11) are already the defaults: press Enter, and type only the two passwords. `-` as the
+host turns Kartu Visitor off. How to read the test and tune the values:
 1. Run it first with area and instansi **empty**: *Visits today* lists every area/instansi pair in use. Ask the
    building which area is the DJP section and which instansi is DJP, then set them with `building-setup`.
 2. *Badge numbers today* shows the real badge format: set the prefix (`VST-`) to what comes before the number.

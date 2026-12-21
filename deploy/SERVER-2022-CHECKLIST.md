@@ -37,17 +37,27 @@ The building database is reachable only from this server, so every integration t
 - The badge number format (e.g. `T-12`).
 
 ## B. Before leaving the office
-1. Rehearse on a Server 2022 VM against the mock building database (`deploy/dev/building-db`). Done on a Windows 11
-   machine on 2026-12-18 (`docs/STATUS.md`); repeat on a 2022 VM when one is available.
+1. Rehearse on a Server 2022 VM against the mock building database (`deploy/dev/building-db`). Done on 2026-12-19
+   (`docs/STATUS.md`); `scripts/check_rehearsal.py` repeats the visitor flow against a rehearsal server.
 2. Bring the offline bundle, checked with `SHA256SUMS`.
 3. Bring this checklist and an empty handover sheet.
+
+## C0. On site, offline and without remote help
+1. `.\vms.ps1 preflight` on the server: bundle files, disk, memory, ports, time zone. It changes nothing;
+   `install.cmd` runs it first and stops before any change if a line says FAIL.
+2. On the building server, with their IT's permission: `sudo bash building-fix-sftp.sh` (in `deploy/`). It checks
+   their SSH settings, adds the read-only SFTP rule for `vms_ro`, and puts the original back if anything fails.
+   `--undo` removes it later.
+3. Something fails and cannot be solved there: `.\vms.ps1 support` writes one zip in `logs\` (logs, settings without
+   passwords, Windows events) to take back to the office.
+4. After the acceptance test, delete the bundle from the server: the program runs from `C:\Program Files\DJP VMS`.
 
 ## C. After the install, set these in order
 
 | # | Where | What |
 |---|---|---|
 | 1 | Installer output | Write down the **kiosk token** and the **CA SHA-256** |
-| 2 | Off the server | Copy `.env` to a safe place (sealed USB or the company vault). Without it, the database cannot be opened and saved Kartu Visitor passwords are lost |
+| 2 | Off the server | Copy `C:\Program Files\DJP VMS\.env` to a safe place (sealed USB or the company vault). Without it, the database cannot be opened and saved Kartu Visitor passwords are lost |
 | 3 | Desk PCs | Trust the CA: download `https://<server>/vms-root.crt`, then `certutil -addstore -f Root vms-root.crt`, or push it by Group Policy |
 | 4 | Admin → Pengguna & Role | Create staff accounts and roles; the installer's super admin is for setup only |
 | 5 | `.\vms.ps1 building-setup` | Enter the vendor's values with area and instansi **empty**; run `.\vms.ps1 check-building`; read the area/instansi pairs, badge numbers and image test; set area, instansi, badge prefix and image method; check again until all lines are OK |
@@ -56,7 +66,7 @@ The building database is reachable only from this server, so every integration t
 | 8 | `.\vms.ps1 add-kiosk "<name>"` | One token per kiosk; install each kiosk |
 | 9 | Admin → Access Keys | Only if the building calls our API: a key limited to their server's IP; set `VMS_INTEGRATION_DOCS=false` |
 | 10 | `.env` | `VMS_BACKUP_DIR` (install asked, default `D:\VMS-Backups`); arrange a copy to the NAS |
-| 11 | `.\vms.ps1 backup` | First backup; check the folder has `db.dump`, `media.tgz`, `caddy-ca.tgz`, `SHA256SUMS` |
-| 12 | Legacy cutover | Only if the old data is moved now (`server-windows/README.md` §7) |
+| 11 | `.\vms.ps1 backup` | First backup (then one every night); check the folder has `db.dump`, `media.tgz`, `caddy-ca.tgz`, `SHA256SUMS` |
+| 12 | Legacy cutover | Only if the old data is moved now (`legacy/README.md`) |
 | 13 | Acceptance test | `OFFLINE.md` §7, including a real lobby badge from today through the kiosk |
 | 14 | Handover sheet | Kiosk names and tokens, CA SHA-256, admin account owner, where `.env` is kept, server IP/DNS, vendor contact |

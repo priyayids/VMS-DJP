@@ -4,6 +4,7 @@
 #   deploy/offline/build-bundle.sh                 # everything -> dist/djp-vms-<version>-offline/
 #   deploy/offline/build-bundle.sh --dry-run       # only checks that every download URL answers
 #   deploy/offline/build-bundle.sh --skip-server --skip-kiosk-linux --skip-kiosk-windows
+#   deploy/offline/build-bundle.sh --refresh       # existing bundle: new scripts, agent and API only, no downloads
 #
 # Copy the resulting folder (or its .tar) to a USB disk; the site installers find their files inside it
 # (deploy/OFFLINE.md). Nothing here contains secrets: .env and kiosk tokens are created on site.
@@ -32,21 +33,30 @@ WINSW=2.15.0  # runs the API and Caddy as Windows services (MIT); the x64 build 
 WINSW_URL="https://github.com/winsw/winsw/releases/download/v$WINSW/WinSW-x64.exe"
 VCREDIST_URL="https://aka.ms/vs/17/release/vc_redist.x64.exe"  # PostgreSQL and onnxruntime need it
 
-DRY=0 SERVER=1 KLINUX=1 KWIN=1
+REFRESH=0 DRY=0 SERVER=1 KLINUX=1 KWIN=1
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
+    --refresh) REFRESH=1 SERVER=0 KLINUX=0 KWIN=0 ;;
     --skip-server|--skip-images) SERVER=0 ;;
     --skip-kiosk-linux) KLINUX=0 ;;
     --skip-kiosk-windows) KWIN=0 ;;
-    -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
 
 say() { printf '\033[1;36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
-fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+# Pinned downloads are kept in dist/.downloads: a rebuild only fetches what changed (file names carry the version,
+# except vc_redist and WinSW: delete the folder to renew those).
+CACHE="$ROOT/dist/.downloads"
+fetch() {
+  local c; c="$CACHE/$(basename "$2")"
+  mkdir -p "$CACHE"
+  [ -s "$c" ] || { curl -fsSL --retry 3 -o "$c.part" "$1" && mv "$c.part" "$c"; }
+  cp "$c" "$2"
+}
 
 # Windows wheels (cp312, win_amd64) for a uv project: the lock's markers are evaluated for Windows here, since pip
 # would evaluate them for this Linux machine instead.
@@ -82,17 +92,29 @@ fi
 
 [ "$KLINUX" = 0 ] || command -v docker >/dev/null || die "Docker is needed to collect the Ubuntu kiosk packages"
 say "Bundle $VERSION -> $OUT"
-rm -rf "$OUT"
+[ "$REFRESH" = 1 ] || rm -rf "$OUT"
 mkdir -p "$OUT"
 
-# --- Sources the site needs (no .git, no dev data, no secrets) -------------------------------------------------
-rsync -a --exclude .git --exclude dist --exclude node_modules --exclude .venv --exclude __pycache__ \
-  --exclude .pytest_cache --exclude .ruff_cache --exclude media --exclude captures --exclude samples --exclude out \
-  --exclude 'deploy/server-windows/.env' --exclude 'deploy/server-windows/logs' --exclude 'deploy/server-windows/reports' \
-  --exclude 'deploy/server-windows/legacy' --exclude 'deploy/dev' --exclude 'docs/superpowers' --exclude mockup \
-  --include 'VERSION' --include 'README.md' --include 'CHANGELOG.md' --include 'docs/***' --include 'agent/***' \
-  --include 'deploy/***' --include 'backend/***' --include 'frontend/***' --exclude '*' \
+# --- What the site needs: scripts and the scanner agent. The backend goes in compiled (below) and the web app built:
+# no server source, no .git, no dev data, no secrets. --delete leaves the excluded offline/ folders alone. ----------
+[ "$REFRESH" = 0 ] || rm -rf "$OUT"/{backend,frontend,docs,README.md,CHANGELOG.md}  # bundles built before 2026-12-20
+rsync -a --delete --delete-excluded --exclude __pycache__ --exclude .venv --exclude .pytest_cache --exclude .ruff_cache \
+  --exclude captures --exclude samples --exclude out --exclude tests \
+  --filter 'protect /deploy/*/offline/' --filter 'protect /SHA256SUMS' --exclude '/deploy/*/offline/' \
+  --exclude '/deploy/README.md' --exclude '/deploy/server-windows/README.md' --exclude '/deploy/server-windows/*.yml' \
+  --exclude '/deploy/server-windows/*.Dockerfile' --exclude '/deploy/server-windows/db-init/' --exclude '/deploy/server-windows/.env' \
+  --exclude '/deploy/server-windows/logs/' --exclude '/deploy/server-windows/reports/' --exclude '/deploy/server-windows/runtime/' \
+  --include '/VERSION' --include '/agent/***' --include '/deploy/' --include '/deploy/*.md' --include '/deploy/*.sh' \
+  --include '/deploy/server-windows/***' --include '/deploy/kiosk-linux/***' --include '/deploy/kiosk-windows/***' --exclude '*' \
   "$ROOT/" "$OUT/"
+
+# The API as Python 3.12 bytecode, without its source. It hides the code, it does not protect it: bytecode can be read back.
+B="$OUT/deploy/server-windows/offline/backend"
+say "The API, compiled"
+rm -rf "$B" && mkdir -p "$B"
+rsync -a --exclude __pycache__ "$ROOT/backend/app" "$ROOT/backend/migrations" "$ROOT/backend/alembic.ini" "$B/"
+uv run -q --no-project --python 3.12 python -m compileall -q -b --invalidation-mode unchecked-hash -s "$B" "$B"
+find "$B" -name '*.py' -delete
 
 # --- Windows server, native (vms.ps1 install finds these in deploy/server-windows/offline) ---------------------
 if [ "$SERVER" = 1 ]; then
@@ -139,7 +161,7 @@ if [ "$KLINUX" = 1 ]; then
       > /etc/apt/sources.list.d/google-chrome.list" \
     curl ca-certificates libnss3-tools libusb-1.0-0 rsync openssl google-chrome-stable
   say "Linux kiosk: uv $UV_VERSION and the agent's wheels"
-  fetch "$UV_URL" /tmp/uv.tgz && tar -xzf /tmp/uv.tgz -C /tmp && install -m 755 /tmp/uv-x86_64-unknown-linux-gnu/uv "$K/uv"
+  fetch "$UV_URL" "/tmp/uv-$UV_VERSION.tgz" && tar -xzf "/tmp/uv-$UV_VERSION.tgz" -C /tmp && install -m 755 /tmp/uv-x86_64-unknown-linux-gnu/uv "$K/uv"
   mkdir -p "$K/uv-cache"
   # The cache is filled on the same Ubuntu and Python as the kiosk, so `uv sync --offline` finds every wheel.
   docker run --rm -v "$ROOT/agent:/src:ro" -v "$K:/k" "$UBUNTU_IMAGE" bash -euc "

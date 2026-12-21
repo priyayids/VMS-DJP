@@ -3,9 +3,13 @@
   DJP VMS server control (Windows Server, native: PostgreSQL, Python API and Caddy as Windows services).
 
 .DESCRIPTION
-  install    First install or update from the offline bundle: runtime, .env with generated secrets, database,
-             services (start at boot, restart on failure), admin user, kiosk token, monthly backup task.
-             Safe to run again.
+  install    First install or update, run from the offline bundle (install.cmd): copies the program to
+             C:\Program Files\DJP VMS, then runtime, .env with generated secrets, database, services (start at boot,
+             restart on failure), admin user, kiosk token, nightly backup task. Safe to run again. Afterwards the
+             bundle is not used any more and can be deleted.
+  preflight  Check this server before an install: bundle files, disk, memory, ports, time zone. Changes nothing.
+             install runs it first.
+  support    Collect logs, settings (no passwords) and system details into one zip, to take home after a problem.
   start      Start the services (database, schema update, API, web).
   stop       Stop the services. Data is kept.
   restart    Stop, then start.
@@ -20,12 +24,12 @@
   check-building  Test that connection, list the values it sees (areas, instansi, badge numbers) and save their
              table layout to reports\.
   backup     Back up the database, media files and the local CA now.
-             With -IfDue (used by the daily task) it only runs when this month has no monthly backup yet.
+             With -IfDue (used by the nightly task): the month's first is a monthly backup, then one daily per day.
   restore    Restore a backup folder: .\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly
   add-kiosk  Create a kiosk token: .\vms.ps1 add-kiosk "Kiosk Lobi 2"
   report     Monthly maintenance report (PM/CM) as Excel in reports\: .\vms.ps1 report 2026-11 (default: last month)
   security-report  Monthly security report as Excel in reports\: .\vms.ps1 security-report 2026-11
-  uninstall  Remove the services, firewall rule and backup task. Data and backups stay.
+  uninstall  Remove the services, firewall rules and backup task. Data and backups stay.
 
 .EXAMPLE
   .\vms.ps1 install
@@ -34,24 +38,30 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet('install', 'start', 'stop', 'restart', 'status', 'health', 'logs', 'live', 'errors', 'save-logs', 'backup', 'restore',
-        'add-kiosk', 'report', 'security-report', 'menu', 'building-setup', 'check-building', 'uninstall', 'help')]
+        'add-kiosk', 'report', 'security-report', 'menu', 'building-setup', 'check-building', 'preflight', 'support',
+        'uninstall', 'help')]
     [string]$Command = 'help',
     [Parameter(Position = 1)][string]$Arg,
-    [switch]$IfDue
+    [switch]$IfDue,
+    [string]$From   # set by the bundle's copy when it hands the install over to the installed copy
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
-$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$Offline = Join-Path $PSScriptRoot 'offline'   # deploy/offline/build-bundle.sh puts the Windows downloads here
-$Runtime = Join-Path $PSScriptRoot 'runtime'   # install unpacks them here
+# This script exists twice: in the offline bundle (only `install` and `preflight` work there) and in $App, where install
+# puts it. Services, settings, logs and every other command use $App only.
+$App = Join-Path $env:ProgramFiles 'DJP VMS'
+$Bundle = Test-Path (Join-Path $PSScriptRoot 'offline')   # deploy/offline/build-bundle.sh puts the Windows downloads here
+$Offline = Join-Path $(if ($From) { $From } else { $PSScriptRoot }) 'offline'
+Set-Location $(if ($Bundle -and (Test-Path "$App\.env")) { $App } else { $PSScriptRoot })   # .env is read from here
+$Runtime = Join-Path $App 'runtime'   # install unpacks the downloads here
 $Python = Join-Path $Runtime 'python\tools\python.exe'
 $PgBin = Join-Path $Runtime 'pg\pgsql\bin'
 $Services = Join-Path $Runtime 'services'
 $DbSvc = 'djp-vms-db'; $ApiSvc = 'djp-vms-api'; $WebSvc = 'djp-vms-web'
-$TaskBackup = 'DJP VMS - Monthly backup'
+$TaskBackup = 'DJP VMS - Nightly backup'
 $FirewallRule = 'DJP VMS web (80, 443)'
-$LogDir = Join-Path $PSScriptRoot 'logs'
+$FirewallOut = 'DJP VMS to the building server'
+$LogDir = Join-Path $App 'logs'
 
 function Say([string]$m) { Write-Host "==> $m" -ForegroundColor Cyan; Log $m }
 function Warn([string]$m) { Write-Host "WARNING: $m" -ForegroundColor Yellow; Log "WARNING: $m" }
@@ -61,8 +71,12 @@ function Fail([string]$m) {
     exit 1
 }
 function Log([string]$m) {
-    New-Item -ItemType Directory -Force $LogDir | Out-Null
-    Add-Content -Encoding UTF8 (Join-Path $LogDir 'vms.log') "$(Get-Date -Format s) [$Command] $m"
+    New-Item -ItemType Directory -Force $LogDir -ErrorAction SilentlyContinue | Out-Null   # preflight may run without admin rights
+    # A locked log (antivirus, someone reading it) must not stop an install: try for a second, then go on without the line.
+    $line = "$(Get-Date -Format s) [$Command] $m"
+    foreach ($try in 1..5) {
+        try { Add-Content -Encoding UTF8 (Join-Path $LogDir 'vms.log') $line -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 200 }
+    }
 }
 
 # A native program with an exit-code check (PowerShell does not stop on native command failures). 'Continue':
@@ -77,9 +91,9 @@ function Run {
     if ($LASTEXITCODE -ne 0) { throw "$(Split-Path $exe -Leaf) $($rest -join ' ') failed (exit $LASTEXITCODE)" }
 }
 
-# The backend runs from the bundle's source folder; it reads .env from this folder (the working directory).
+# The backend (compiled, no source) reads .env from this folder (the working directory).
 function VmsAdmin {
-    $env:PYTHONPATH = Join-Path $Repo 'backend'
+    $env:PYTHONPATH = Join-Path $App 'backend'
     Run $Python -m app.cli @args
 }
 
@@ -154,6 +168,14 @@ function Lock-Path([string]$path, [string[]]$users = @()) {
     if ($LASTEXITCODE -ne 0) { Warn "could not restrict access to $path" }
 }
 
+# The program folder: administrators change it, the installing account reads it (initdb drops the administrator rights
+# and runs as that account). Windows' default would let every local user read it.
+function Lock-App {
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    & icacls $App /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*${me}:(OI)(CI)RX" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Could not restrict access to $App" }
+}
+
 # The address on the adapter with the default gateway: a server with several adapters lists others first.
 function Default-IP {
     $cfg = Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } |
@@ -168,7 +190,9 @@ function New-EnvFile {
     Write-Host 'The HTTPS certificate covers exactly these names. Example: vms.djp.local, 10.10.1.20'
     $site = Read-Host "Server address [$ip]"
     if (-not $site) { $site = $ip }
-    $drive = $(if (Test-Path 'D:\') { 'D:' } else { 'C:' })
+    # A fixed disk only: on a VM, D: is often the DVD drive or a small setup disk.
+    $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'"
+    $drive = $(if ($d -and $d.DriveType -eq 3) { 'D:' } else { 'C:' })
     $data = Read-Host "Data folder (database, ID images, photos) [$drive\VMS-Data]"
     if (-not $data) { $data = "$drive\VMS-Data" }
     $backup = Read-Host "Backup folder [$drive\VMS-Backups]"
@@ -206,6 +230,89 @@ function Old-Install {
     return $dir
 }
 
+# --- Before an install ---------------------------------------------------------------------------------------------
+# The site has no internet and no remote access: what would stop the install is found here, before anything changes.
+function Preflight {
+    $script:Bad = 0
+    function Ok([string]$m) { Write-Host "OK    $m" }
+    function Note([string]$m) { Write-Host "WARN  $m" -ForegroundColor Yellow; Log "preflight WARN $m" }
+    function Bad([string]$m) { Write-Host "FAIL  $m" -ForegroundColor Red; Log "preflight FAIL $m"; $script:Bad++ }
+
+    $os = Get-CimInstance Win32_OperatingSystem
+    if ([Environment]::Is64BitOperatingSystem -and [int]$os.BuildNumber -ge 17763) { Ok "$($os.Caption), build $($os.BuildNumber)" }
+    else { Bad "$($os.Caption), build $($os.BuildNumber): needs 64-bit Windows Server 2019 or newer" }
+    $ram = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+    if ($ram -ge 7) { Ok "$ram GB memory" } elseif ($ram -ge 3.5) { Note "$ram GB memory: works, 8 GB is recommended" } else { Bad "$ram GB memory: needs at least 4 GB" }
+    foreach ($d in @($App.Substring(0, 2), (DataDir).Substring(0, 2), (BackupRoot).Substring(0, 2)) | Select-Object -Unique) {
+        $free = (Get-PSDrive $d.Substring(0, 1) -ErrorAction SilentlyContinue).Free / 1GB
+        if ($free -ge 20) { Ok ("{0} {1:N0} GB free" -f $d, $free) } elseif ($free -ge 5) { Note ("{0} only {1:N0} GB free: photos and backups grow" -f $d, $free) }
+        else { Bad ("{0} {1:N1} GB free: needs at least 5 GB" -f $d, $free) }
+    }
+    if ((Get-TimeZone).BaseUtcOffset.TotalHours -eq 7) { Ok "Time zone UTC+7, clock $(Get-Date -Format 'yyyy-MM-dd HH:mm') (compare with your watch)" }
+    else { Note "Time zone is $((Get-TimeZone).DisplayName): set Jakarta with  Set-TimeZone 'SE Asia Standard Time'" }
+
+    if (Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.AllowLocalFirewallRules -eq 'False' }) {
+        Note 'Group Policy ignores firewall rules made on this server: ask the site to allow TCP 80 and 443 in, and the building server out'
+    } else { Ok 'Firewall rules made by the install will apply' }
+
+    # Our own services hold these ports on an update.
+    $ours = @(Get-CimInstance Win32_Service -Filter "Name like 'djp-vms-%'" | Where-Object State -eq 'Running')
+    foreach ($port in 80, 443, 8000, [int](EnvValue 'VMS_DB_PORT' '5432')) {
+        $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $c) { Ok "Port $port is free" }
+        elseif ($ours) { Ok "Port $port is in use (DJP VMS is running)" }
+        elseif ($c.OwningProcess -eq 4) { Bad "Port $port is used by Windows itself, usually IIS: Stop-Service W3SVC; Set-Service W3SVC -StartupType Disabled (ask the site first)" }
+        else { Bad "Port $port is used by $((Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName) (process $($c.OwningProcess)): stop it, or ask the site" }
+    }
+
+    # A file damaged or left out while copying from USB.
+    if (-not $Bundle) { return }
+    $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $sums = Join-Path $root 'SHA256SUMS'
+    if (-not (Test-Path $sums)) { Bad 'SHA256SUMS is missing: this is not the complete offline bundle'; return }
+    Write-Host '      Checking the bundle files...'
+    $n = 0; $broken = @()
+    foreach ($line in Get-Content $sums -Encoding UTF8) {
+        $hash, $name = $line -split '\s+\*?', 2
+        if ($name -notmatch '^\./(VERSION$|deploy/server-windows/)') { continue }   # what the server uses
+        $n++; $f = Join-Path $root $name.Substring(2)
+        if (-not (Test-Path -LiteralPath $f) -or (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne $hash) { $broken += $name }
+    }
+    if ($broken) { Bad "$($broken.Count) of $n bundle files are missing or damaged, copy the bundle again: $($broken[0..4] -join ', ')" }
+    elseif ($n -eq 0) { Bad 'SHA256SUMS lists no server files' } else { Ok "$n bundle files complete" }
+}
+
+# One zip to bring back to the office. Passwords, keys and tokens are masked; IP addresses and user names are not.
+function Support {
+    $work = Join-Path $LogDir "support_$(Get-Date -Format 'yyyy-MM-dd_HHmmss')"
+    New-Item -ItemType Directory -Force $work | Out-Null
+    Lock-Path $work
+    $steps = [ordered]@{
+        'system.txt'   = { Get-CimInstance Win32_OperatingSystem | Format-List Caption, BuildNumber, LastBootUpTime, TotalVisibleMemorySize, FreePhysicalMemory
+            Get-TimeZone; Get-Date; Get-Volume; Get-NetIPConfiguration; Get-HotFix | Select-Object -Last 10; Get-ExecutionPolicy -List
+            Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Format-List displayName }
+        'health.txt'   = { Show-Health }
+        'services.txt' = { Get-CimInstance Win32_Service -Filter "Name like 'djp-vms-%'" | Format-List Name, State, StartMode, StartName, ExitCode, PathName
+            Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Format-Table LocalAddress, LocalPort, OwningProcess, @{ n = 'Process'; e = { (Get-Process -Id $_.OwningProcess).ProcessName } } }
+        'events.txt'   = { Get-WinEvent -FilterHashtable @{ LogName = 'System', 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddDays(-2) } -MaxEvents 300 | Format-List TimeCreated, ProviderName, Id, Message }
+        'building.txt' = { VmsAdmin check-building }
+        'env.txt'      = { Get-Content .env }
+        'logs.txt'     = { Save-Logs '72'; Get-ChildItem (Join-Path $LogDir 'export') -File | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content }
+    }
+    $ErrorActionPreference = 'Continue'   # one part that fails must not cost the others
+    foreach ($k in $steps.Keys) {
+        Write-Host "      $k"
+        $text = try { & $steps[$k] *>&1 | Out-String -Width 300 } catch { "could not collect: $_" }
+        $text = $text -replace '(?im)^(\s*\w*(PASSWORD|SECRET|_KEY|TOKEN)\w*\s*=).+$', '$1***' -replace '(://[^:/@\s]+:)[^@\s]+@', '$1***@' `
+            -replace '(kiosk_|vmsapi_)[A-Za-z0-9_-]{20,}', '$1***'
+        Set-Content (Join-Path $work $k) $text -Encoding UTF8
+    }
+    $ErrorActionPreference = 'Stop'
+    Compress-Archive "$work\*" "$work.zip" -Force
+    Remove-Item $work -Recurse -Force
+    Say "Support file: $work.zip"
+}
+
 # --- Runtime: unpacked from the offline bundle -------------------------------------------------------------------
 function Need([string]$pattern) {
     $f = Get-ChildItem $Offline -Filter $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -234,9 +341,10 @@ function Install-Runtime {
     # The zip also holds pgAdmin, StackBuilder and debug symbols: the server needs none of them.
     Unpack (Need 'postgresql-*-windows-x64-binaries.zip') (Join-Path $Runtime 'pg') `
         @('--exclude', 'pgsql/pgAdmin 4', '--exclude', 'pgsql/StackBuilder', '--exclude', 'pgsql/symbols', '--exclude', 'pgsql/doc')
+    & icacls (Join-Path $Runtime 'pg') /grant '*S-1-5-20:(OI)(CI)RX' | Out-Null   # NetworkService runs PostgreSQL
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not give the database service access to its program folder' }
     Unpack (Need 'python-*.nupkg') (Join-Path $Runtime 'python')
     Unpack (Need 'caddy_*_windows_amd64.zip') (Join-Path $Runtime 'caddy')
-    if (-not (Test-Path (Join-Path $Offline 'web\index.html'))) { Fail 'offline\web (the built web app) is missing from the bundle.' }
 
     Say 'Installing the API packages'
     $ErrorActionPreference = 'Continue'
@@ -333,7 +441,7 @@ function Register-WinSW([string]$id, [string]$name, [string]$exe, [string]$argum
 <service>
   <id>$id</id>
   <name>$name</name>
-  <description>$name. Control: deploy\server-windows\vms.ps1</description>
+  <description>$name. Control: $(& $esc $App)\tools.cmd</description>
   <executable>$(& $esc $exe)</executable>
   <arguments>$(& $esc $arguments)</arguments>
   <workingdirectory>$(& $esc $PSScriptRoot)</workingdirectory>
@@ -351,7 +459,7 @@ $dependXml
 }
 
 function Register-Services {
-    $backend = Join-Path $Repo 'backend'
+    $backend = Join-Path $App 'backend'
     $data = DataDir
     # Behind Caddy on the same server: the API listens on localhost only and trusts Caddy's X-Forwarded-* headers.
     # One process: a second uvicorn worker on Windows failed to share the socket at boot (WinError 10022). Scans run in
@@ -367,7 +475,7 @@ function Register-Services {
             VMS_SITE_ADDRESS = EnvValue 'VMS_SITE_ADDRESS' 'localhost'
             VMS_DEFAULT_SNI = EnvValue 'VMS_DEFAULT_SNI' 'localhost'
             VMS_API_UPSTREAM = '127.0.0.1:8000'
-            VMS_WEB_ROOT = & $fwd (Join-Path $Offline 'web')
+            VMS_WEB_ROOT = & $fwd (Join-Path $App 'web')
             XDG_DATA_HOME = & $fwd $data   # Caddy keeps its local CA in <data>\caddy: back it up
             VMS_CA_DIR = & $fwd (Join-Path $data 'caddy\pki\authorities\local')
         } $ApiSvc
@@ -394,6 +502,9 @@ function Start-Stack {
     VmsAdmin migrate
     Start-Service $ApiSvc
     $v = Wait-Api
+    # Caddy issues a new 12-hour certificate from its CA at start. One made while the clock was wrong would be kept, and refused
+    # by every browser, until that clock time is reached.
+    if ((Get-Service $WebSvc).Status -ne 'Running') { Remove-Item (Join-Path (DataDir) 'caddy\certificates\local') -Recurse -Force -ErrorAction SilentlyContinue }
     Start-Service $WebSvc
     Say "DJP VMS is running (version $($v.version))"
 }
@@ -421,8 +532,8 @@ function New-KioskToken([string]$name) {
     Log "kiosk token created for '$name'"
 }
 
-# Task Scheduler cmdlets have no monthly trigger: run daily, and `backup -IfDue` acts once per month. This also
-# catches up when the server was off on the 1st. SYSTEM reads .env and writes the backup folder.
+# Runs nightly; `backup -IfDue` decides between monthly and daily, so a server that was off on the 1st catches up.
+# SYSTEM reads .env and writes the backup folder.
 function Register-BackupTask {
     $script = Join-Path $PSScriptRoot 'vms.ps1'
     $taskLog = Join-Path $LogDir 'task.log'
@@ -432,14 +543,36 @@ function Register-BackupTask {
         -ExecutionTimeLimit (New-TimeSpan -Hours 3) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 10)
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     Register-ScheduledTask -TaskName $TaskBackup -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At '02:00') `
-        -Settings $settings -Principal $principal -Description 'Monthly DJP VMS backup (database, media, CA).' -Force | Out-Null
+        -Settings $settings -Principal $principal -Description 'Nightly DJP VMS backup (database, media, CA).' -Force | Out-Null
+    Unregister-ScheduledTask -TaskName 'DJP VMS - Monthly backup' -Confirm:$false -ErrorAction SilentlyContinue   # its name until 0.4.0
     $root = BackupRoot
     New-Item -ItemType Directory -Force $root | Out-Null
     Lock-Path $root
     # Logs hold IP addresses and request paths (save-logs): administrators and SYSTEM only.
     New-Item -ItemType Directory -Force $LogDir | Out-Null
     Lock-Path $LogDir
-    Say "Backup task registered: '$TaskBackup' (daily 02:00, once per month)"
+    Say "Backup task registered: '$TaskBackup' (every night at 02:00)"
+}
+
+# Runs in the bundle: checks the server, puts the program in $App, then the installed copy does the rest.
+function Install-FromBundle {
+    Assert-Admin
+    if (-not $Bundle) { Fail 'Run install.cmd from the offline bundle (USB disk or copy): the installed program does not hold the installers.' }
+    Say 'Checking this server'
+    Preflight
+    if ($script:Bad) { Fail "$($script:Bad) problem(s) above. Nothing was changed: fix them, then run install again." }
+    foreach ($f in 'web\index.html', 'backend\app\main.pyc') { if (-not (Test-Path (Join-Path $Offline $f))) { Fail "offline\$f is missing from the bundle." } }
+    Stop-Stack   # an update replaces files the running services hold open
+    Say "Copying the program to $App"
+    Lock-App
+    foreach ($d in 'backend', 'web') {
+        if (Test-Path "$App\$d") { Remove-Item "$App\$d" -Recurse -Force }   # no file of an older version stays behind
+        Copy-Item (Join-Path $Offline $d) "$App\$d" -Recurse
+    }
+    foreach ($f in 'vms.ps1', 'start.cmd', 'stop.cmd', 'tools.cmd', 'Caddyfile', '.env.example', '..\..\VERSION') { Copy-Item (Join-Path $PSScriptRoot $f) $App -Force }
+    Get-ChildItem $App -Recurse -File | Where-Object IsReadOnly | ForEach-Object { $_.IsReadOnly = $false }   # copied from a DVD or ISO
+    & "$App\vms.ps1" install -From $PSScriptRoot
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 
 function Install {
@@ -449,6 +582,11 @@ function Install {
     } elseif ($old = Old-Install) {
         if (-not (Test-Path "$old\.env")) { Fail "The previous install in $old has no .env: put it back (its passwords match the database), then run install again." }
         Copy-Item "$old\.env" .env; Lock-Path .env; Say "Copied .env from the previous install ($old)"
+        if (Test-Path "$old\building-keys\building_sftp_key") {
+            New-Item -ItemType Directory -Force building-keys | Out-Null; Lock-Path building-keys
+            Copy-Item "$old\building-keys\building_sftp_key" building-keys -Force
+            Set-EnvValue 'VMS_BUILDING_SFTP_KEY_PATH' (Join-Path $App 'building-keys\building_sftp_key')
+        }
     } else {
         New-EnvFile
         # New secrets would not match an existing database: its passwords are set when it is created.
@@ -459,7 +597,6 @@ function Install {
     }
     if (-not (EnvValue 'VMS_SETTINGS_KEY')) { Set-EnvValue 'VMS_SETTINGS_KEY' (New-Secret); Say 'Added VMS_SETTINGS_KEY to .env' }
 
-    Stop-Stack   # an update replaces files the running services hold open
     Install-Runtime
     Init-Database
     Register-Database
@@ -468,6 +605,7 @@ function Install {
     Create-AppRole
     New-Item -ItemType Directory -Force (EnvValue 'VMS_MEDIA_DIR' (Join-Path (DataDir) 'media')) | Out-Null
     Register-Services
+    if ((EnvValue 'VMS_BUILDING_DB_URL') -match '@([^:/@]+):(\d+)/') { Set-BuildingFirewall $Matches[1] $Matches[2] }
     Start-Stack
     VmsAdmin seed
 
@@ -496,8 +634,10 @@ function Install {
     Write-Host "  CA root:      https://$site/vms-root.crt"
     if ($ca) { Write-Host "  CA SHA-256:   $($ca.Sha256)  (the kiosk installer prints the same value)" }
     Write-Host "  Data:         $(DataDir)"
-    Write-Host "  Backups:      $(BackupRoot) (monthly, keeps $(EnvValue 'BACKUP_KEEP' '12'))"
-    Write-Host '  Control:      start.cmd / stop.cmd / tools.cmd, or .\vms.ps1 status | logs | backup | restore | add-kiosk'
+    Write-Host "  Backups:      $(BackupRoot) (every night: last $(EnvValue 'BACKUP_KEEP_DAILY' '14') daily, $(EnvValue 'BACKUP_KEEP' '12') monthly)"
+    Write-Host "  Program:      $App (start.cmd, stop.cmd, tools.cmd; or .\vms.ps1 help in that folder)"
+    Write-Host '  The install folder (bundle) is not used any more: delete it from this server, keep the USB disk for updates.'
+    Write-Host "  Copy $App\.env to a safe place off this server: without it a new install cannot open the database." -ForegroundColor Yellow
     Log 'install finished'
 }
 
@@ -521,11 +661,12 @@ function Show-Status {
 
 function Backup([string]$kind = 'manual') {
     $root = BackupRoot
-    $keep = [int](EnvValue 'BACKUP_KEEP' '12')
+    $keep = @{ monthly = [int](EnvValue 'BACKUP_KEEP' '12'); daily = [int](EnvValue 'BACKUP_KEEP_DAILY' '14') }
     if ($IfDue) {
-        $kind = 'monthly'
-        $month = Get-Date -Format 'yyyy-MM'
-        if (Get-ChildItem $root -Directory -Filter "$month-*_monthly" -ErrorAction SilentlyContinue) { Log "monthly backup for $month exists"; return }
+        $have = @(Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
+        $today = Get-Date -Format 'yyyy-MM-dd'
+        if ($have -match "^${today}_\d{4}_(monthly|daily)$") { Log "the backup of $today exists"; return }
+        $kind = $(if ($have -match "^$($today.Substring(0, 7))-\d\d_\d{4}_monthly$") { 'daily' } else { 'monthly' })
     }
     Start-Service $DbSvc   # the only service a backup needs; api and web may stay stopped
     Wait-Database
@@ -548,9 +689,9 @@ function Backup([string]$kind = 'manual') {
     }
     $size = '{0:N1} MB' -f ((Get-ChildItem $dir -File | Measure-Object Length -Sum).Sum / 1MB)
     Say "Backup done ($size)"
-    if ($kind -eq 'monthly') {
-        # Only monthly backups rotate; manual and pre-restore backups stay until someone deletes them.
-        Get-ChildItem $root -Directory -Filter '*_monthly' | Sort-Object Name -Descending | Select-Object -Skip $keep |
+    if ($keep.ContainsKey($kind)) {
+        # Only the nightly backups rotate; manual and pre-restore backups stay until someone deletes them.
+        Get-ChildItem $root -Directory -Filter "*_$kind" | Sort-Object Name -Descending | Select-Object -Skip $keep[$kind] |
             ForEach-Object { Say "Removing old backup $($_.Name)"; Remove-Item $_.FullName -Recurse -Force }
     }
 }
@@ -559,7 +700,7 @@ function Backup([string]$kind = 'manual') {
 function Report([string]$kind, [string]$month) {
     if (-not $month) { $month = (Get-Date).AddMonths(-1).ToString('yyyy-MM') }
     if ($month -notmatch '^\d{4}-(0[1-9]|1[0-2])$') { Fail "Month must look like 2026-11, not '$month'" }
-    $dir = Join-Path $PSScriptRoot 'reports'
+    $dir = Join-Path $App 'reports'
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null; Lock-Path $dir }
     $name = $(if ($kind -eq 'maintenance') { "laporan-pemeliharaan-$month.xlsx" } else { "laporan-keamanan-$month.xlsx" })
     VmsAdmin "$kind-report" --month $month --out (Join-Path $dir $name)
@@ -637,7 +778,7 @@ function Show-Health {
     Write-Host ''
     if ($last) {
         $days = [int]((Get-Date) - $last.CreationTime).TotalDays
-        $color = $(if ($days -gt 35) { 'Red' } else { 'Gray' })  # monthly schedule: over 35 days means one was missed
+        $color = $(if ($days -gt 2) { 'Red' } else { 'Gray' })  # nightly: over 2 days means one was missed
         Write-Host "Newest backup: $($last.Name) ($days days old)" -ForegroundColor $color
     } else {
         Write-Host "No backup in $root yet" -ForegroundColor Red
@@ -676,6 +817,7 @@ function Show-Menu {
         '10' = 'Restart DJP VMS'
         '11' = 'Kartu Visitor: test the building database connection'
         '12' = 'Kartu Visitor: change the connection settings'
+        '13' = 'Support file: logs and settings in one zip, to take home after a problem'
         '0' = 'Exit'
     }
     while ($true) {
@@ -693,11 +835,12 @@ function Show-Menu {
                 '5' { Backup }
                 '6' { Report 'maintenance' (Read-Host 'Month, e.g. 2026-11 [last month]') }
                 '7' { Report 'security' (Read-Host 'Month, e.g. 2026-11 [last month]') }
-                '8' { $d = Join-Path $PSScriptRoot 'reports'; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-Item $d }
+                '8' { $d = Join-Path $App 'reports'; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-Item $d }
                 '9' { Invoke-Item (BackupRoot) }
                 '10' { Stop-Stack; Start-Stack }
                 '11' { Test-Building }
                 '12' { Set-Building }
+                '13' { Support }
                 default { Write-Host "No option '$choice'" -ForegroundColor Yellow }
             }
         } catch {
@@ -711,7 +854,7 @@ function Test-Building {
     try { VmsAdmin check-building; Say 'Kartu Visitor connection OK' }
     catch { Warn 'Kartu Visitor connection has a problem (see FAIL above)'; return }
     # Their table layout (column names, no rows): the building DB is reachable only from here, so take this file home.
-    $dir = Join-Path $PSScriptRoot 'reports'
+    $dir = Join-Path $App 'reports'
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null; Lock-Path $dir }
     $file = Join-Path $dir "building-layout-$(Get-Date -Format yyyy-MM-dd).tsv"
     try { VmsAdmin building-layout | Set-Content -Path $file -Encoding UTF8; Say "Table layout saved: $file" }
@@ -765,16 +908,28 @@ function Set-BuildingImages {
     }
 }
 
+# Windows allows outgoing traffic by default; a hardened server may not. Only the building server's ports are opened.
+function Set-BuildingFirewall([string]$dbHost, [string]$port) {
+    Remove-NetFirewallRule -DisplayName $FirewallOut -ErrorAction SilentlyContinue
+    if (-not $dbHost) { return }
+    $mode = EnvValue 'VMS_BUILDING_MEDIA_MODE' 'http'
+    $ports = @($port) + @(switch ($mode) { 'http' { '80', '443' } 'file' { '445' } 'sftp' { EnvValue 'VMS_BUILDING_SFTP_PORT' '22' } })
+    $hosts = @($dbHost, (EnvValue 'VMS_BUILDING_SFTP_HOST') | Where-Object { $_ })
+    # A rule takes addresses, not names; http and file may point at another machine.
+    $to = $(if ($mode -in 'http', 'file' -or ($hosts -notmatch '^\d+(\.\d+){3}$')) { 'Any' } else { $hosts | Select-Object -Unique })
+    New-NetFirewallRule -DisplayName $FirewallOut -Direction Outbound -Protocol TCP -RemotePort ($ports | Select-Object -Unique) -RemoteAddress $to -Action Allow | Out-Null
+}
+
 # The vendor gives host, database, a SELECT-only account and the image URL; check-building then lists the area and
 # instansi codes seen today, so the filters can be set from real values (docs/building-db.md).
 function Set-Building {
     if (-not (Test-Path .env)) { Fail 'No .env yet: run install first.' }
     Write-Host 'Kartu Visitor: connection to the building-floor VMS database (read only). Enter keeps the current value.'
-    Write-Host 'Leave the host empty to turn Kartu Visitor off.'
+    Write-Host 'Type - as the host to turn Kartu Visitor off.'
     $url = EnvValue 'VMS_BUILDING_DB_URL'
     $m = [regex]::Match($url, '^mysql\+pymysql://([^:@]*):?([^@]*)@([^:/]+):?(\d*)/([^?]+)')
-    $cur = @{ user = $m.Groups[1].Value; host = $m.Groups[3].Value; port = $(if ($m.Groups[4].Value) { $m.Groups[4].Value } else { '3306' }); db = $(if ($m.Groups[5].Value) { $m.Groups[5].Value } else { 'vms_kpdjpnew' }) }
-    $dbHost = Read-Host "Database host or IP [$($cur.host)]"; if (-not $dbHost) { $dbHost = $cur.host }
+    $cur = @{ user = $(if ($m.Success) { $m.Groups[1].Value } else { 'vms_ro' }); host = $(if ($m.Success) { $m.Groups[3].Value } else { '10.254.10.30' }); port = $(if ($m.Groups[4].Value) { $m.Groups[4].Value } else { '3306' }); db = $(if ($m.Groups[5].Value) { $m.Groups[5].Value } else { 'vms_kpdjpnew' }) }
+    $dbHost = Read-Host "Database host or IP [$($cur.host)]"; if (-not $dbHost) { $dbHost = $cur.host } elseif ($dbHost.Trim() -eq '-') { $dbHost = '' }
     if (-not $dbHost) {
         Set-EnvValue 'VMS_BUILDING_DB_URL' ''
         Say 'Kartu Visitor turned off'
@@ -793,6 +948,7 @@ function Set-Building {
             @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. VST-'))
         Set-BuildingImages
     }
+    Set-BuildingFirewall $dbHost $port
     Log 'building settings changed'  # .env keeps its access limits: Set-Content rewrites the file in place
     Say 'Restarting the API with the new settings'
     Restart-Service $ApiSvc -Force   # -Force: the web service depends on the API and restarts with it
@@ -846,14 +1002,35 @@ function Uninstall {
         if (Get-Service $s -ErrorAction SilentlyContinue) { & (Join-Path $Services "$s.exe") uninstall | Out-Null }
     }
     if (Get-Service $DbSvc -ErrorAction SilentlyContinue) { Run sc.exe delete $DbSvc | Out-Null }
-    Remove-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue
-    Say 'Services, firewall rule and backup task removed'
+    Remove-NetFirewallRule -DisplayName $FirewallRule, $FirewallOut -ErrorAction SilentlyContinue
+    Say 'Services, firewall rules and backup task removed'
     Write-Host "Data ($(DataDir)), .env and backups are kept. Deleting the data folder deletes every visit (irreversible)."
+    Write-Host "The program folder $App also stays: it holds .env, logs and reports."
+}
+
+# In the bundle, every other command belongs to the installed copy. Before the install, `support` still runs here.
+if ($Bundle -and $Command -notin 'install', 'preflight', 'help' -and (Test-Path "$App\vms.ps1")) {
+    & "$App\vms.ps1" $Command $Arg -IfDue:$IfDue
+    exit $LASTEXITCODE
 }
 
 try {
+    if ($Command -eq 'install' -and $From) { Install; exit 0 }   # handed over by the bundle's copy, which records the screen
     switch ($Command) {
-        'install' { Install }
+        'install' {
+            # Everything on screen goes to the log too: an error by PostgreSQL, pip or Python is not in vms.log.
+            New-Item -ItemType Directory -Force $LogDir | Out-Null
+            Lock-Path $LogDir   # the screen shows the kiosk token
+            Start-Transcript (Join-Path $LogDir 'install-screen.log') -Append | Out-Null
+            $done = $false
+            try { Install-FromBundle; $done = $true }
+            finally {
+                if (-not $done) { Write-Host 'To take the details home: .\vms.ps1 support' -ForegroundColor Yellow }
+                Stop-Transcript | Out-Null
+            }
+        }
+        'preflight' { Preflight; if ($script:Bad) { exit 1 } }
+        'support' { Assert-Admin; Support }
         'start' { Start-Stack }
         'stop' { Stop-Stack }
         'restart' { Stop-Stack; Start-Stack }

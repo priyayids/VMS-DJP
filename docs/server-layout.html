@@ -1,0 +1,105 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>DJP VMS: server layout</title>
+<!-- Source of server-layout.pdf. Render: google-chrome --headless --no-pdf-header-footer --print-to-pdf=docs/server-layout.pdf docs/server-layout.html -->
+<style>
+@page{size:A4;margin:15mm 16mm}
+*{box-sizing:border-box}
+body{font:10.5pt/1.45 Arial,"Liberation Sans",sans-serif;color:#222;margin:0;-webkit-print-color-adjust:exact}
+header{display:flex;align-items:center;gap:12px;border-bottom:3px solid #ffb822;padding-bottom:10px}
+header img{height:44px}h1{font-size:19pt;margin:0}header p{margin:2px 0 0;color:#555}
+h2{font-size:13.5pt;margin:20px 0 7px;break-after:avoid}
+section.page{break-before:page}section.page h2:first-child{margin-top:0}
+table{border-collapse:collapse;width:100%;break-inside:avoid}
+th,td{text-align:left;vertical-align:top;padding:5px 8px;border-bottom:1px solid #ddd}th{background:#fff3d1;color:#7a5200}
+code,pre{font-family:"DejaVu Sans Mono",Consolas,monospace;font-size:8.8pt}
+pre{background:#f7f7f7;border:1px solid #ddd;padding:9px 12px;margin:7px 0;line-height:1.42;break-inside:avoid}pre b{color:#7a5200}
+.warn{background:#fff4e0;border:1px solid #ffb822;padding:8px 12px;margin:12px 0;break-inside:avoid}
+svg{width:100%;display:block;margin:6px 0}svg text{font-family:Arial,"Liberation Sans",sans-serif}
+ul{margin:6px 0;padding-left:20px}
+</style>
+<header><img src="../frontend/public/logo-djp.png" alt=""><div><h1>DJP VMS: server layout</h1>
+<p>Windows Server 2022, version 0.4.0, 20 December 2026</p></div></header>
+
+<div class="warn"><b>Copy the backups to another machine.</b> They are on the same server as the live data: if the server is lost, both are lost.</div>
+
+<h2>What runs</h2>
+<svg viewBox="0 0 700 190" role="img" aria-label="Kiosks and desk PCs connect to djp-vms-web on 443, which passes to djp-vms-api, which uses djp-vms-db and the building server">
+<defs><marker id="a" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#555"/></marker></defs>
+<rect x="155" y="6" width="539" height="100" fill="#fffcf3" stroke="#ffb822"/><text x="166" y="23" font-size="11" fill="#7a5200">VMS server</text>
+<g fill="#fff" stroke="#555"><rect x="4" y="36" width="104" height="54"/><rect x="172" y="36" width="134" height="54"/><rect x="358" y="36" width="134" height="54"/><rect x="546" y="36" width="134" height="54"/><rect x="358" y="140" width="134" height="44"/></g>
+<g font-size="12" text-anchor="middle" fill="#222"><text x="56" y="60">Kiosks and</text><text x="56" y="76">desk PCs</text>
+<g font-weight="bold"><text x="239" y="59">djp-vms-web</text><text x="425" y="59">djp-vms-api</text><text x="613" y="59">djp-vms-db</text></g>
+<text x="239" y="77">website, HTTPS</text><text x="425" y="77">the application</text><text x="613" y="77">PostgreSQL</text><text x="425" y="167">Building server</text></g>
+<g stroke="#555" stroke-width="1.5" marker-end="url(#a)"><path d="M108 63H171"/><path d="M306 63H357"/><path d="M492 63H545"/><path d="M425 90V139"/></g>
+<g font-size="11" fill="#555" text-anchor="middle"><text x="131" y="55">443</text><text x="331" y="55">8000</text><text x="518" y="55">5432</text></g>
+<text x="434" y="127" font-size="11" fill="#555">3306 (data), 8022 (photos), read only</text></svg>
+<table><tr><th>Windows service<th>What it is<th>Port
+<tr><td><code>djp-vms-web</code><td>Caddy: HTTPS, kiosk and admin pages<td>80 and 443, open to the network
+<tr><td><code>djp-vms-api</code><td>The application and card reading<td>8000, this server only
+<tr><td><code>djp-vms-db</code><td>PostgreSQL 16 database<td>5432, this server only</table>
+<p>All three start with Windows, even when nobody logs in. See them in <code>services.msc</code> under "DJP VMS". The nightly backup is a scheduled task: <b>DJP VMS - Nightly backup</b> in Task Scheduler.</p>
+
+<h2>Daily use: <code>tools.cmd</code></h2>
+<p>Open <code>C:\Program Files\DJP VMS</code>, double-click <code>tools.cmd</code>, click Yes, then type a number.</p>
+<table><tr><th>No.<th>Action<th>No.<th>Action
+<tr><td>1<td>Health check<td>10<td>Restart the VMS
+<tr><td>2<td>Live log<td>11<td>Test the building connection
+<tr><td>5<td>Backup now<td>12<td>Change the building connection
+<tr><td>6, 7<td>Monthly Excel reports<td>13<td>Support file, after a problem</table>
+
+<section class="page"><h2>Folders</h2>
+<p>If the server has a fixed D: drive, the installer suggests <code>D:\VMS-Data</code> and <code>D:\VMS-Backups</code>. The program is always on C:.</p>
+<pre><b>C:\Program Files\DJP VMS\</b>       PROGRAM
+├── tools.cmd                   menu: health, logs, backup, restart
+├── start.cmd, stop.cmd         start or stop everything
+├── vms.ps1                     all commands
+├── .env                        SETTINGS AND PASSWORDS: keep a copy elsewhere
+├── Caddyfile                   web server settings
+├── backend\                    the application, compiled
+├── web\                        kiosk and admin pages
+├── runtime\                    PostgreSQL, Python, Caddy, service files
+├── logs\                       logs and support files
+└── reports\                    monthly Excel reports</pre>
+<pre><b>C:\VMS-Data\</b>                    LIVE DATA: never delete
+├── pgdata\                     the database
+│   └── log\                    database logs, one per weekday
+├── media\visitors\             ID cards and face photos
+└── caddy\                      HTTPS certificates the kiosks trust</pre>
+<pre><b>C:\VMS-Backups\</b>                 BACKUPS (dates are examples)
+├── 2026-12-21_0200_monthly\    first nightly backup of the month
+├── 2026-12-22_0200_daily\      all the other nights
+└── 2026-12-22_1530_manual\     made by hand
+    ├── db.dump                 database
+    ├── media.tgz               photos
+    ├── caddy-ca.tgz            certificates
+    └── SHA256SUMS              checks that the files are intact</pre>
+<div class="warn"><b>Never delete or move</b><ul>
+<li><code>C:\VMS-Data</code>: all visitors and photos.</li>
+<li><code>C:\Program Files\DJP VMS</code>: the services stop working.</li>
+<li><code>.env</code>: a new install cannot open the database without it, and it is <b>not in the backups</b>.</li></ul>
+The install folder copied from the USB disk is not used after the install and can be deleted from the server.</div></section>
+
+<section class="page"><h2>Backups</h2>
+<table><tr><th>Type<th>When<th>Kept
+<tr><td>Daily<td>Every night at 02:00<td>Last 14
+<tr><td>Monthly<td>First nightly backup of the month<td>Last 12
+<tr><td>Manual<td><code>tools.cmd</code>, number 5<td>Until someone deletes it
+<tr><td>Pre-restore<td>Automatically, before a restore<td>Until someone deletes it</table>
+<p>Each backup is a full copy: allow disk space for about 26 times the photo folder.</p>
+<p><b>Restore.</b> This replaces the current database and photos. In PowerShell, opened with "Run as administrator":</p>
+<pre>cd 'C:\Program Files\DJP VMS'
+Set-ExecutionPolicy -Scope Process Bypass
+.\vms.ps1 restore C:\VMS-Backups\&lt;folder&gt;</pre>
+<h2>Logs</h2>
+<p>Paths starting with <code>logs\</code> are in <code>C:\Program Files\DJP VMS</code>.</p>
+<table><tr><th>Problem<th>File
+<tr><td>Installation<td><code>logs\install-screen.log</code>
+<tr><td>Application or kiosk error<td><code>logs\djp-vms-api.out.log</code>
+<tr><td>Website or HTTPS<td><code>logs\djp-vms-web.err.log</code>
+<tr><td>Backups and commands<td><code>logs\vms.log</code>
+<tr><td>Database<td><code>C:\VMS-Data\pgdata\log\</code></table>
+<p><code>tools.cmd</code> number 13 puts the logs and settings in one file for support, with the passwords removed.</p>
+<h2>Add another kiosk</h2>
+<pre>cd 'C:\Program Files\DJP VMS'
+Set-ExecutionPolicy -Scope Process Bypass
+.\vms.ps1 add-kiosk "Kiosk Lobi 2"</pre>
+<p>The kiosk token is shown only once. Write it down for the kiosk installer.</p></section></html>
