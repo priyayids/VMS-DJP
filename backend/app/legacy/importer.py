@@ -397,6 +397,38 @@ def import_documents(ctx: Ctx) -> None:
     ctx.db.flush()
 
 
+# What the owner called the transaction data of the new server (2026-12-31): visitors and everything hung on them,
+# the audit log (it holds the Kartu Visitor lookups too) and companies. Users, roles, kiosks, masters, API keys,
+# settings and the ops logs stay. One TRUNCATE: PostgreSQL refuses it if a table outside this list points into it.
+CLEARED = (
+    "attendance",
+    "visit_device",
+    "legacy_attendance_archive",
+    "visitor_document",
+    "pending_document",
+    "api_upload",
+    "visit_request",
+    "visitor",
+    "company",
+    "audit_event",
+)
+
+
+def clear_transactions(db: Session) -> list[str]:
+    """Empties CLEARED inside the caller's transaction. Returns the media keys whose files to delete after commit."""
+    keys = [
+        k
+        for (k,) in db.execute(
+            text(
+                "SELECT storage_key FROM visitor_document UNION SELECT storage_key FROM pending_document"
+                " UNION SELECT storage_key FROM api_upload"
+            )
+        )
+    ]
+    db.execute(text("TRUNCATE " + ", ".join(CLEARED)))
+    return keys
+
+
 STEPS = [
     import_users,
     import_masters,
