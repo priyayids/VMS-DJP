@@ -248,8 +248,8 @@ def _guess_id_type(db: Session, number: str) -> str | None:
         ("KTP", r"[0-9]{16}"),
         ("NIP", r"[0-9]{18}"),
         ("SIM", r"[0-9]{14,15}"),  # a 16-digit SIM (since 2024) is the NIK: KTP above finds the same visitor
-        ("PASPOR", r"[A-Z][A-Z0-9]{5,8}"),  # passports start with a letter; plain digits are not guessed as one
-        ("LAINNYA", r"[A-Z0-9-]{3,30}"),
+        ("PASPOR", r"[A-Z][A-Z0-9]{4,8}"),  # passports start with a letter; plain digits are not guessed as one
+        ("LAINNYA", r"[A-Z0-9-]{5,30}"),
     )
     return next((code for code, shape in shapes if re.fullmatch(shape, number)), None)
 

@@ -45,7 +45,7 @@ def test_duplicate_visitors_merged_and_counted(db, imported):
 def test_null_id_and_bad_format_visitors_flagged(db, imported):
     assert db.query(Visitor).filter_by(legacy_id=3).one().needs_review is True
     nip = db.query(Visitor).filter_by(legacy_id=5).one()
-    assert (nip.id_type, nip.id_number, nip.needs_review) == ("NIP", "12345", True)
+    assert (nip.id_type, nip.id_number, nip.needs_review) == ("NIP", "1234", True)
     passport = db.query(Visitor).filter_by(legacy_id=4).one()
     assert (passport.id_type, passport.id_number, passport.needs_review) == ("PASPOR", "X1234567", False)
 

@@ -141,7 +141,7 @@ INSERT INTO tbl_visitor VALUES
  (2,'vu-2','KTP','3174 0123 4567 0001','BUDI C',NULL,'PNI','081200000002','budi2@contoh.test','/images/visitor/vu-2/picture/missing.png',NULL,'2026-10-10 09:00:00','2026-10-10 09:00:00'),
  (3,'vu-3','Others',NULL,'TANPA NOMOR',NULL,'CV Mitra Contoh','081200000003',NULL,NULL,NULL,'2026-10-02 09:00:00','2026-10-02 09:00:00'),
  (4,'3174099999990004','PASSPORT','x1234567','JOHN CONTOH',NULL,'PT PNI','081200000004','john@contoh.test','public_files/abc.png','http://example.invalid/x.png','2024-05-04 00:00:00','2024-05-04 00:00:00'),
- (5,'vu-5','NIP','12345','NIP PENDEK',NULL,'DJP','081200000005','nip@contoh.test',NULL,NULL,'2026-10-03 09:00:00','2026-10-03 09:00:00');
+ (5,'vu-5','NIP','1234','NIP PENDEK',NULL,'DJP','081200000005','nip@contoh.test',NULL,NULL,'2026-10-03 09:00:00','2026-10-03 09:00:00');
 INSERT INTO tbl_visit_request (id,uuid,visitor_uuid,company,ticket_number,start_date,end_date,visit_purpose,floor,details,status,accompanying_staff,seksi_pkl,daftar_perangkat,created_at,updated_at) VALUES
  (1,'r-1','vu-1','PT.PNI','abCD12ef34','2026-10-20 00:00:00','2026-10-20 23:59:00','p-1','f-1','monitoring','Approved','s-21','M Yusuf Arief','[{"deviceType": "Laptop", "deviceBrand": "Dell", "devicePurpose": "Konfigurasi"}, {"deviceType": "", "deviceBrand": "", "devicePurpose": ""}]','2026-10-20 08:00:00','2026-10-20 08:01:00'),
  (2,'r-2','vu-2','PNI','TICKET0002','2026-10-21 09:00:00',NULL,'22','f-2','standby','Rejected',NULL,'Orang Tidak Dikenal',NULL,'2026-10-21 09:00:00','2026-10-21 09:00:00'),

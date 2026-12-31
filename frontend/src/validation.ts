@@ -43,9 +43,9 @@ export function idNumberError(d: Draft): string | undefined {
   if (!v) return "err.required";
   if (d.idType === "KTP" && !/^\d{16}$/.test(digits(v))) return "err.nik";
   if (d.idType === "SIM" && !/^\d{14,16}$/.test(digits(v))) return "err.sim";
-  if (d.idType === "NIP" && !/^\d{18}$/.test(digits(v))) return "err.nip";
-  if (d.idType === "PASPOR" && !/^[A-Z0-9]{6,9}$/i.test(v)) return "err.passport";
-  if (d.idType === "LAINNYA" && !/^[A-Z0-9-]{3,30}$/i.test(v.replace(/\s/g, ""))) return "err.other";
+  if (d.idType === "NIP" && !/^\d{5,18}$/.test(digits(v))) return "err.nip";
+  if (d.idType === "PASPOR" && !/^[A-Z0-9]{5,9}$/i.test(v)) return "err.passport";
+  if (d.idType === "LAINNYA" && !/^[A-Z0-9-]{5,30}$/i.test(v.replace(/\s/g, ""))) return "err.other";
   return undefined;
 }
 

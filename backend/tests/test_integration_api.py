@@ -149,8 +149,8 @@ def test_admin_id_types_have_rules_but_no_code(client, db):
     assert types[3] == {
         "id": type_id("PASPOR"),
         "name": "Paspor",
-        "format": "6–9 huruf atau angka",
-        "min_length": 6,
+        "format": "5–9 huruf atau angka",
+        "min_length": 5,
         "max_length": 9,
         "charset": "alnum",
     }
