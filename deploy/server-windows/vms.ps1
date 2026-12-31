@@ -23,6 +23,7 @@
   building-setup  Set the Kartu Visitor connection in .env (its only place), restart, test.
   check-building  Test that connection, list the values it sees (areas, instansi, visitor codes) and save their
              table layout to reports\.
+  watchdog   Restart the API if it stops answering (run every 5 minutes by a scheduled task).
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the nightly task): the month's first is a monthly backup, then one daily per day.
   restore    Restore a backup folder: .\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly
@@ -39,7 +40,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('install', 'start', 'stop', 'restart', 'status', 'health', 'logs', 'live', 'errors', 'save-logs', 'backup', 'restore',
         'add-kiosk', 'report', 'security-report', 'menu', 'building-setup', 'check-building', 'preflight', 'support',
-        'uninstall', 'help')]
+        'watchdog', 'uninstall', 'help')]
     [string]$Command = 'help',
     [Parameter(Position = 1)][string]$Arg,
     [switch]$IfDue,
@@ -59,6 +60,7 @@ $PgBin = Join-Path $Runtime 'pg\pgsql\bin'
 $Services = Join-Path $Runtime 'services'
 $DbSvc = 'djp-vms-db'; $ApiSvc = 'djp-vms-api'; $WebSvc = 'djp-vms-web'
 $TaskBackup = 'DJP VMS - Nightly backup'
+$TaskWatchdog = 'DJP VMS - API watchdog'
 $FirewallRule = 'DJP VMS web (80, 443)'
 $FirewallOut = 'DJP VMS to the building server'
 $LogDir = Join-Path $App 'logs'
@@ -555,6 +557,32 @@ function Register-BackupTask {
     Say "Backup task registered: '$TaskBackup' (every night at 02:00)"
 }
 
+# WinSW restarts the API only when it exits, not when it hangs (e.g. a stalled request holding every thread).
+# Every 5 minutes: two failed /api/version probes 30 s apart restart the API service.
+function Register-WatchdogTask {
+    $script = Join-Path $PSScriptRoot 'vms.ps1'
+    $taskLog = Join-Path $LogDir 'task.log'
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $PSScriptRoot `
+        -Argument "/c powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"& '$script' watchdog`" >> `"$taskLog`" 2>&1"
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -MultipleInstances IgnoreNew
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName $TaskWatchdog -Action $action -Trigger $trigger -Settings $settings `
+        -Principal $principal -Description 'Restarts the DJP VMS API when it stops answering.' -Force | Out-Null
+    Say "Watchdog task registered: '$TaskWatchdog' (every 5 minutes)"
+}
+
+function Watchdog {
+    if ((Get-Service $ApiSvc -ErrorAction SilentlyContinue).Status -ne 'Running') { return }   # stopped on purpose, or WinSW's job
+    foreach ($try in 1..2) {
+        try { Invoke-RestMethod 'http://127.0.0.1:8000/api/version' -TimeoutSec 10 | Out-Null; return } catch { }
+        if ($try -eq 1) { Start-Sleep -Seconds 30 }
+    }
+    Log 'watchdog: API did not answer /api/version twice, restarting it'
+    Restart-Service $ApiSvc -Force   # -Force: the web service depends on the API and restarts with it
+}
+
 # Runs in the bundle: checks the server, puts the program in $App, then the installed copy does the rest.
 function Install-FromBundle {
     Assert-Admin
@@ -625,6 +653,7 @@ function Install {
     if ($kiosk) { New-KioskToken $kiosk }
 
     Register-BackupTask
+    Register-WatchdogTask
 
     $ca = Get-CaRoot
     $site = (EnvValue 'VMS_SITE_ADDRESS').Split(',')[0].Trim()
@@ -998,6 +1027,7 @@ function Restore([string]$dir) {
 function Uninstall {
     Assert-Admin
     Unregister-ScheduledTask -TaskName $TaskBackup -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskWatchdog -Confirm:$false -ErrorAction SilentlyContinue
     Stop-Stack
     foreach ($s in $WebSvc, $ApiSvc) {
         if (Get-Service $s -ErrorAction SilentlyContinue) { & (Join-Path $Services "$s.exe") uninstall | Out-Null }
@@ -1045,6 +1075,7 @@ try {
         'check-building' { Test-Building }
         'logs' { Watch-Log $Arg }
         'backup' { Backup }
+        'watchdog' { Watchdog }
         'restore' { Restore $Arg }
         'uninstall' { Uninstall }
         'report' { Report 'maintenance' $Arg }
