@@ -41,3 +41,4 @@ deploy/docker-kit/
 
 # build caches
 *.tsbuildinfo
+deploy/update-visitor-code/artifact/
