@@ -1,0 +1,63 @@
+DJP VMS - update 2026-12-31 (schema 0017 -> 0019)
+Rehearsed on the Server 2022 rehearsal VM on 2026-12-31: update, kiosk update, IP change and back.
+
+WHAT CHANGES
+  Server : new backend and web app (Batal button, floor list, ID card photo retake, full NIK for all staff,
+           NIP/passport/other IDs from 5 characters, 10 login tries per 5 minutes, 8-hour session), new vms.ps1,
+           API service gets "--loop asyncio:SelectorEventLoop" (admin live updates on Windows), a new task
+           "DJP VMS - API watchdog" (restarts a hung API), database schema 0019.
+  Kiosk  : scanner agent code only (quieter log). Screens come from the server.
+KEPT AS IT IS
+  .env (one exception below), data, photos, database content, kiosk tokens, Caddyfile, certificate authority,
+  nightly backup task, firewall rules, kiosk.json, browser policies.
+  Exception: if Kartu Visitor was saved on the old admin page (not in .env), step 2 copies it into .env,
+  because the new version reads it from .env only. Already in .env: nothing is written.
+
+BEFORE YOU START
+  - A quiet moment: web and API stop for about 1 minute. The database stays up.
+  - Copy this folder to the server, e.g. D:\djp-update-2026-12-31\ (not into C:\Program Files\DJP VMS).
+
+1. SERVER UPDATE
+   Double-click apply-update.cmd, accept the Administrator prompt. It runs on its own:
+     a. checks the files (checksums) and that the server is at schema 0017. If not, it stops: nothing changed.
+     b. Kartu Visitor settings: "already in .env", "no connection saved" or "copied ... into .env".
+     c. full backup: C:\VMS-Backups\<date>_manual (database, photos, CA).
+     d. stops web and API, keeps a rollback copy in C:\Program Files\DJP VMS\update-backups\<stamp>-2026-12-31,
+        replaces backend\, web\ and vms.ps1, adds --loop to the API service.
+     e. starts; the schema goes to 0019.
+     f. registers the watchdog task, runs check-building.
+   Ends with "Update applied: version 0.4.0, schema 0019." Log: C:\Program Files\DJP VMS\logs\update-2026-12-31-*.log
+   If anything fails after the stop, it puts the previous version back by itself (schema back to 0017,
+   old files back) and says "Rolled back".
+
+2. CHECK THE SERVER (PowerShell as Administrator in C:\Program Files\DJP VMS)
+     .\vms.ps1 status            all three services Running
+     .\vms.ps1 check-building    "Kartu Visitor connection OK"
+     Get-ScheduledTask 'DJP VMS - API watchdog'    present, Ready
+   Admin in a browser: log in, open Kunjungan Hari Ini, it updates by itself when a visit changes.
+
+3. KIOSK UPDATE (each kiosk PC)
+   Copy the kiosk\ folder to the kiosk PC, double-click kiosk-update.cmd, accept the prompt.
+   Ends with "Scanner agent: ...". If it says the agent does not answer yet: sign the kiosk user out and in.
+   Old agent code stays in C:\VMS\agent-backup-<stamp>.
+
+4. CHECK A KIOSK (Ctrl+F5 on the kiosk once if the old screen still shows)
+   Start a registration: the floor is a list with a default, a Batal button sits bottom right and asks first,
+   the photo step shows the ID card with "Ambil ulang foto kartu". Scan one card. Then Batal > Ya, batalkan.
+
+ROLLBACK BY HAND (only if step 1 reported "Rollback failed too")
+   .\vms.ps1 stop, then copy backend\, web\, vms.ps1 and djp-vms-api.xml (to runtime\services\) back from the
+   update-backups\<stamp>-2026-12-31 folder, then .\vms.ps1 restore C:\VMS-Backups\<date>_manual.
+
+LATER, ONLY WHEN THE SERVER IP CHANGES (or to use the name vms-djp): change-ip.cmd
+   Set the new IP in Windows first. change-ip.cmd asks for the IP, shows old and new, writes only on "y":
+   VMS_SITE_ADDRESS / VMS_DEFAULT_SNI in .env and the web service (backups *.before-ip-<stamp> next to them),
+   keeps the name vms-djp in the list, restarts the web service, checks https on the new IP.
+   Then, outside the server (the script prints these too):
+     - Name: best a DNS A record vms-djp -> new IP on the site DNS (works from every PC and segment, one place
+       to change). Without DNS: on each kiosk, kiosk\set-hostname.ps1 -ServerIp <new IP> (hosts file, only
+       that PC). A kiosk still set to the old IP needs set-hostname.ps1 once either way.
+     - Building server, as root: change our old IP in /etc/hosts (without it MariaDB stalls on reverse DNS and
+       Kartu Visitor times out, error 2013); allow the new IP in its firewall if it filters by IP.
+     - .\vms.ps1 check-building.
+   Database, API, kiosk tokens and data do not depend on the IP.

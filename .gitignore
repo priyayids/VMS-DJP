@@ -42,3 +42,6 @@ deploy/docker-kit/
 # build caches
 *.tsbuildinfo
 deploy/update-visitor-code/artifact/
+deploy/update-2026-12-31/artifact/
+deploy/update-2026-12-31/kiosk/agent/
+deploy/update-2026-12-31/kiosk/set-hostname.ps1
