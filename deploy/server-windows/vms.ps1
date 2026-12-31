@@ -24,6 +24,7 @@
   check-building  Test that connection, list the values it sees (areas, instansi, visitor codes) and save their
              table layout to reports\.
   watchdog   Restart the API if it stops answering (run every 5 minutes by a scheduled task).
+  watchdog-task  Register that scheduled task (install does it; for a server updated without install).
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the nightly task): the month's first is a monthly backup, then one daily per day.
   restore    Restore a backup folder: .\vms.ps1 restore C:\VMS-Backups\2026-11-01_0200_monthly
@@ -40,7 +41,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('install', 'start', 'stop', 'restart', 'status', 'health', 'logs', 'live', 'errors', 'save-logs', 'backup', 'restore',
         'add-kiosk', 'report', 'security-report', 'menu', 'building-setup', 'check-building', 'preflight', 'support',
-        'watchdog', 'uninstall', 'help')]
+        'watchdog', 'watchdog-task', 'uninstall', 'help')]
     [string]$Command = 'help',
     [Parameter(Position = 1)][string]$Arg,
     [switch]$IfDue,
@@ -1084,6 +1085,7 @@ try {
         'logs' { Watch-Log $Arg }
         'backup' { Backup }
         'watchdog' { Watchdog }
+        'watchdog-task' { Assert-Admin; Register-WatchdogTask }
         'restore' { Restore $Arg }
         'uninstall' { Uninstall }
         'report' { Report 'maintenance' $Arg }
