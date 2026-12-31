@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Search, X } from "lucide-react";
 import { LangContext, useT, type Lang } from "./i18n";
 import { PROGRESS, useFlow } from "./flow";
 import type { PersonHit } from "./api/types";
@@ -87,7 +87,8 @@ export function NavFooter({
   hideNext?: boolean;
 }) {
   const t = useT();
-  const { back, fromReview } = useFlow();
+  const { back, fromReview, reset } = useFlow();
+  const [asking, setAsking] = useState(false);
   return (
     <>
       <button className="btn ghost" onClick={onBack ?? back} disabled={busy}>
@@ -99,6 +100,23 @@ export function NavFooter({
           {nextLabel ?? (fromReview ? t("nav.toReview") : t("nav.next"))}
           {!busy && <ChevronRight size={36} />}
         </button>
+      )}
+      {/* Leaves the whole form at once; Back above is one step back */}
+      <button className="btn ghost foot-cancel" onClick={() => setAsking(true)} disabled={busy}>
+        <X size={32} /> {t("nav.cancel")}
+      </button>
+      {asking && createPortal(
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+          <div className="modal">
+            <h2 id="cancel-title">{t("cancel.title")}</h2>
+            <p>{t("cancel.sub")}</p>
+            <div className="modal-actions">
+              <button className="btn ghost" onClick={reset}>{t("cancel.yes")}</button>
+              <button className="btn primary" onClick={() => setAsking(false)} autoFocus>{t("cancel.no")}</button>
+            </div>
+          </div>
+        </div>,
+        document.querySelector(".stage") ?? document.body,
       )}
     </>
   );

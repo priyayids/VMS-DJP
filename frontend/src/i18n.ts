@@ -18,6 +18,10 @@ const dict = {
   "nav.next": ["Lanjut", "Continue"],
   "nav.toReview": ["Simpan & kembali ke ringkasan", "Save & back to summary"],
   "nav.cancel": ["Batal", "Cancel"],
+  "cancel.title": ["Batalkan pendaftaran?", "Cancel registration?"],
+  "cancel.sub": ["Data yang sudah diisi akan dihapus dan kiosk kembali ke layar awal.", "What you have entered will be cleared and the kiosk returns to the start screen."],
+  "cancel.yes": ["Ya, batalkan", "Yes, cancel"],
+  "cancel.no": ["Tidak", "No"],
 
   "idType.NIP": ["Kartu Pegawai (NIP)", "Staff card (NIP)"],
   "idType.NIP.hint": ["Pegawai Kemenkeu / ASN", "Ministry of Finance / civil servant"],
