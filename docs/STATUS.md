@@ -151,63 +151,39 @@ See `README.md` → "Run everything locally (dev)". The dev database (`deploy/de
 use their own databases, `vms_e2e` and `vms_e2e_admin`; stop the dev API (port 8000) and the scanner agent (8765)
 before running them.
 
-## TODO: from the user-guide shoot (noted 2026-12-30, not started)
-Found while capturing the user guide (`~/Documents/vms-djp/panduan-pengguna/ISSUES.md`); owner's rulings:
-- Kiosk card camera: "Ambil foto kartu" is enabled before the first video frame; an early press sends an empty
-  image, the server answers `invalid_image` and the kiosk shows "Kartu tidak terbaca" (`CardCamera.tsx`). Disable
-  it until the video plays.
-- Kartu Visitor on the kiosk: after the face photo, also show the ID card photo.
-- ID numbers: drop the reveal restriction everywhere; the full ID number shows by default when a detail opens
-  (owner's request).
-- Kiosk form, building/floor field: replace with a better control (radio group with a default, or a select);
-  choose which later.
-- Admin Kartu Visitor page (Pengguna & Role > Kartu Visitor, settings and connection test): remove from the admin
-  and move the setup and test into the tools script (`vms.ps1` / `tools.cmd`). Already left out of the user guide.
-- Kiosk "Lainnya" ID message says "3–30 huruf/angka" but the field also accepts a dash; make the message match.
-- Left as is (owner's ruling): the raw "Terjadi kesalahan (invalid_number)." text in admin forms, and
-  required-field messages that follow the browser language.
+## Done 2026-12-31 (on `dev`, not deployed): the user-guide and owner to-do list
+Owner's rulings 2026-12-31: every staff member sees full ID numbers; Kartu Visitor settings in `.env` only; floor is a
+select with a default; Batal asks first; photos only in monthly backups; a retaken photo replaces the stored one;
+badge-number guessing left as is (rate limits and the lookup log stay).
+- Kiosk: card shutter enabled only after the first video frame; floor is a select preset to the first floor in Master
+  Data order; **Batal** at the bottom right with a confirm dialog; click instead of touch wording; the photo step shows
+  the ID card (just scanned, Kartu Visitor image, or the one on file) with **Ambil ulang foto kartu** (face retake
+  already existed).
+- ID numbers: NIP 5–18 digits, Paspor 5–9, Lainnya 5–30 (message names the dash). `visitor.view_id` removed
+  (migration 0018): a detail opens with the full number and the ID card image; each load is still logged
+  (VIEW_ID / VIEW_ID_IMAGE). Lists, Excel exports and the kiosk stay masked.
+- Login: 10 failed tries per username+IP per 5 minutes (30 per IP kept). Staff session 8 hours.
+- Kartu Visitor admin page and `building_setting` removed (migration 0019, which stops if a connection is still saved
+  only on the page); `vms.ps1 building-setup` / `check-building` remain.
+- Performance review: 1+9 selector loop for uvicorn on Windows, SSE `connect_timeout=5`, live.ts backoff to 60 s;
+  3 OCR commits before reading and uses half the cores; 4 daily backups hold the database only (restore of a daily
+  keeps the current media); 5 SFTP read timeout 10 s; 7 `vms.ps1 watchdog` task every 5 minutes; 8 agent access log
+  off. Not done: 6 (N+1 on the visit list, "fix when convenient").
+- Hostname: new installs default `VMS_SITE_ADDRESS` to `vms-djp, <ip>`; kiosks run
+  `deploy/kiosk-windows/set-hostname.ps1 -ServerIp <ip>` (README there).
 
-Added 2026-12-30 (owner's requests; decisions marked "decide" are still open):
-- Login lockout (decided 2026-12-30): 10 failed tries per username+IP, reset every 5 minutes (today 5 per 15 min,
-  `auth/router.py` LOGIN_FAILS_PER_USER / LOGIN_WINDOW). Keep the 30-per-IP limit. Allows about 120 guesses an
-  hour per account vs 20 today; accepted by the owner, passwords are at least 10 characters.
-- ID number length (decided 2026-12-30): minimum 5 for NIP, Paspor and Lainnya; maximum kept per type (NIP 18,
-  Paspor 9, Lainnya 30); KTP stays exactly 16, SIM stays 14–16. Change `visitors/validation.py`, the
-  id_type rows and the kiosk/admin forms together, and the user guide's validation appendix.
-- Hostname: a script that maps "vms-djp" to the server's IP (Windows Server VM) in each kiosk's hosts file, to run on
-  site. The Caddy certificate must also list "vms-djp", and the kiosk URL must use that name.
-- Windows kiosk: Paint opens on every scan. Not started by our agent code; most likely the Plustek or Windows scan
-  button event ("start this program"). Find the source first and switch that off; only if it can't be, have the agent
-  close it after the scan is posted to the server.
-- Performance review done 2026-12-30 (`~/Documents/vms-djp/PERFORMANCE-REVIEW.md`); load is about 10 visits a day,
-  so the risks are on the Windows side, not volume:
-  1. Live updates on Windows: `events.py` uses psycopg's AsyncConnection, which refuses the ProactorEventLoop that
-     uvicorn uses on Windows; `vms.ps1:468` passes no `--loop`. Admin lists likely never refresh themselves and each
-     open tab retries every 3 s (`live.ts`), filling err.log. Check on site: search the API err.log for
-     "ProactorEventLoop". Fix: `--loop asyncio:SelectorEventLoop` (or a selector policy) plus backoff in `live.ts`.
-  2. Paint on scan (above): set "Take no action" for every D600 event (Scanner properties > Events), then script it
-     in the kiosk install. Each Paint window also steals focus from the kiosk browser.
-  3. OCR: 3–7 s per scan, uses every core, ~670 MB; holds a DB transaction and the kiosk row lock meanwhile
-     (`deps.py` updates last_seen_at first). Cap onnxruntime threads, commit before OCR, time it on the server VM.
-  4. Backups: a full media.tgz every night, 14 daily + 12 monthly kept; the likeliest way the disk fills in 2–3
-     years. Keep media only in monthly backups, or mirror it incrementally.
-  5. SFTP image read has no timeout (`building/source.py:187`): a stalled building server hangs the request.
-  6. Visit list runs ~6 queries per row (`visits/router.py`); fine today, fix when convenient.
-  7. No hang watchdog: WinSW restarts the single API process only when it exits, not when it hangs (e.g. from 5).
-     Add a health probe that restarts the service when `/api/version` stops answering (`vms.ps1:451-468`).
-  8. Kiosk `agent.log` is rotated only when the agent starts (over 2 MB), while uvicorn's access log records the
-     2 s `/status` polling on the scan screen (`deploy/kiosk-windows/start_agent.pyw:11-14`, `agent/vms_agent/main.py:102`).
-     Rotate by size while running, or turn the access log off.
-  9. Each admin live-update stream opens its own PostgreSQL connection without `connect_timeout`
-     (`events.py:24-25`); add `connect_timeout=5` together with the fix for 1.
-- Session length: normal login 8 hours (today `jwt_ttl_minutes = 240`, 4 hours). "Ingat saya" is already 30 days
-  (`jwt_remember_days`).
-- Kiosk: add a "back to start screen" button at the bottom right that leaves the form at once; the bottom-left Back
-  stays as one step back. Pick the label (e.g. "Batal" / "Kembali ke awal").
-- Kiosk wording: the kiosk has a mouse and a physical keyboard, not a touch screen, but `i18n.ts` says "Sentuh untuk
-  mulai kunjungan" / "Sentuh kolom untuk mengubah" (and "Touch"/"Tap" in English). Change every touch word to click.
-- Kiosk: retake for the photos, and for returning visitors show their stored ID card and face photos with a retake
-  option, so they can update their own data.
+Next deploy must also (the visitor-code update bundle replaces only `backend\` and `web\`):
+- Copy the new `vms.ps1` and re-register the API service (the `--loop` argument), register the watchdog task
+  (`Register-WatchdogTask`), so backups use the new rule. Not run on Windows yet: test on the rehearsal VM first.
+- Before updating: confirm the site's Kartu Visitor connection is in `.env` (migration 0019 refuses otherwise).
+- Admin: put "Lantai 2- DC DJP" first in Master Data → Lantai, so it is the kiosk default.
+- Add `vms-djp` to `VMS_SITE_ADDRESS`, restart, run `set-hostname.ps1` on each kiosk.
+- Windows kiosk Paint on every scan: still open. Find the source on site (Scanner properties > Events, Plustek button
+  utility) and set "Take no action"; only if impossible, have the agent close it.
+- User guide: validation appendix (ID lengths), Batal, floor select, card photo step, full ID in admin, 8 h session /
+  10 tries lockout, no Kartu Visitor page. Screenshots need a re-shoot.
+- Left as is (owner's ruling): the raw "Terjadi kesalahan (invalid_number)." text in admin forms, and required-field
+  messages that follow the browser language.
 
 ## TODO: Kartu Visitor integration, next deploy (noted 2026-12-30, from the integration report)
 Kept out of the integration report for management (owner's decision); fix on the next deploy:
@@ -218,10 +194,9 @@ Kept out of the integration report for management (owner's decision); fix on the
   3306 (MariaDB) and 8022 (SFTP).
 - Badge numbers are short and sequential (VST-0001…), so someone at the kiosk could guess today's numbers and see
   another visitor's full data (owner chose to show it; limits are 30/min, 200/day per kiosk, every lookup logged).
-  Review whether to ask for an extra check (e.g. last 4 digits of the phone) before showing it.
+  Reviewed 2026-12-31: owner keeps it as is.
 - `Install-Runtime` in `vms.ps1` checks only the VC++ registry flag, not its version (already open, see Site install).
 - Restrict the MariaDB user `vms_ro` from host `'%'` to the VMS server's IP (`RENAME USER`).
-- SFTP read timeout and an API hang watchdog (see the performance review, items 5 and 7).
 - Confirm which lobby image folder holds the full ID card (`card` vs `face`, expect about 1000x630 px).
 - Optional: limit the SFTP account's read access to `area_3` (it can read five areas today).
 - `check-building` prints a sample photo path that contains the visitor's name, although `docs/building-db.md`
@@ -229,7 +204,6 @@ Kept out of the integration report for management (owner's decision); fix on the
 - Confirm from records (only in install notes): the 21 Dec real-data lookup matched A-0003 / empty instansi / VST-,
   and the lobby writes the checkout time to `visitor_checkOut`.
 - Write the personal-data security document (UU PDP) and data classification (see engineering flow below).
-- (Already listed above: ID card photo after the face photo; admin Kartu Visitor page moves to the tools script.)
 
 ## TODO: engineering flow (noted 2026-11-27, not started)
 Run the `project-kit` skill here first, before other repos (gap report only, then decide). Highest gaps: written
