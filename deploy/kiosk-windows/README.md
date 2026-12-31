@@ -69,3 +69,10 @@ focus). To always use the button: run `install.ps1 -ScannerMode button` again, t
 | Camera prompt | `edge://policy` must list `VideoCaptureAllowedUrls` with the server |
 | Certificate warning | Run the installer again (it re-imports the CA); the server name/IP must be in `VMS_SITE_ADDRESS` |
 | Stripes or colour cast in scans | Clean the slot, run the Plustek **Calibration Wizard** again |
+
+## Reach the server by name (`vms-djp`)
+1. Server: put `vms-djp` first in `VMS_SITE_ADDRESS` in `.env` (e.g. `vms-djp, 10.10.1.20`; new installs offer it),
+   then `.\vms.ps1 restart`. Caddy adds the name to its certificate from the local CA the kiosks already trust.
+2. Each kiosk, administrator PowerShell in this folder: `.\set-hostname.ps1 -ServerIp 10.10.1.20`. It writes
+   `10.10.1.20 vms-djp` to the hosts file, checks `https://vms-djp` answers, and points the kiosk browser and the
+   scanner agent at it. Sign the kiosk user out and in again.

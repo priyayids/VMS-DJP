@@ -190,8 +190,8 @@ function New-EnvFile {
     Write-Host ''
     Write-Host 'Server address: every name or IP that kiosks and desk PCs type to reach this server, comma separated.'
     Write-Host 'The HTTPS certificate covers exactly these names. Example: vms.djp.local, 10.10.1.20'
-    $site = Read-Host "Server address [$ip]"
-    if (-not $site) { $site = $ip }
+    $site = Read-Host "Server address [vms-djp, $ip]"   # kiosks reach "vms-djp" through their hosts file (kiosk set-hostname.ps1)
+    if (-not $site) { $site = "vms-djp, $ip" }
     # A fixed disk only: on a VM, D: is often the DVD drive or a small setup disk.
     $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='D:'"
     $drive = $(if ($d -and $d.DriveType -eq 3) { 'D:' } else { 'C:' })
