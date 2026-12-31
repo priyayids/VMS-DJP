@@ -1,11 +1,27 @@
 # Moving the old VMS data to the new server
 
+**2026-12-31 cutover:** done through the update bundle, not the office-PC route below: collect with
+`collect-old.cmd` (step 1), then `deploy/update-2026-12-31/build.sh --legacy <collected folder>`; the server's
+`apply-update.cmd` empties the test data and imports in one transaction (`deploy/update-2026-12-31/DEPLOY-PLAN.txt`).
+`migrate.sh` stays for a cutover without an update.
+
 The old system is MySQL 5.7 plus image files on disk. The new server has no MySQL, so `migrate.sh` converts the data on
 an office Linux PC (Docker and uv) and produces a backup folder that the new server restores. The old server is only
 read. Everything below is personal data (NIK, photos): encrypted USB only, and delete the copies afterwards.
 
 ## 1. Take from the old server
 Stop the old app first, so no visit is registered after the copy.
+
+**With the script** (old server 10.247.251.7, Windows Server 2012): put `collect-old.cmd` and `collect-old.ps1` on the
+USB disk and double-click `collect-old.cmd` (it asks for administrator rights itself). It uses the live app
+`E:\djp-vms\djp-vms-2026-12-21\djp-vms` (its visitor folder gets the new photos; `C:\File VMS\...` stopped in July 2024
+and its `.env` no longer logs in), reads the DB login from its `.env`, dumps the database and copies
+`public\images\visitor`. The result is `vms-old-<date>` beside the script. It only reads; nothing on the server changes.
+After a new app release into another folder, change `APP=` in `collect-old.cmd`.
+On the office PC, check the copy with `cd vms-old && sha256sum -c --quiet SHA256SUMS`, then go on to step 2; in step 3
+use `--dump vms-old/old.sql --images vms-old/images/visitor`.
+
+**By hand**, the same steps:
 
 1. **Database**, on the old server:
    ```
