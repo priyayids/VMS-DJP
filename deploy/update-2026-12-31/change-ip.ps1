@@ -9,13 +9,22 @@
   Nothing else on this server holds its IP: database, API and kiosk tokens are unaffected. What is outside the
   server (DNS or kiosk hosts files, the building server's firewall) is printed at the end.
 
+  -Add puts the new IP on this server's network card beside the current one (no typing, used by
+  change-ip.cmd for 10.247.251.7, the old VMS server's address): it stops if anything answers at that IP (switch the
+  old server off first), needs a fixed (not DHCP) address on the card, and keeps the current IP as the source of
+  outgoing traffic, so the building server, which knows this server by its current IP, needs no change. Both IPs
+  stay in the certificate. -Yes skips the confirmation.
+
 .EXAMPLE
   .\change-ip.ps1                 asks for the IP
   .\change-ip.ps1 -NewIp 10.10.1.30
+  .\change-ip.ps1 -NewIp 10.247.251.7 -Add -Yes
 #>
 param(
     [ValidatePattern('^\d{1,3}(\.\d{1,3}){3}$')][string]$NewIp,
     [string]$Name = 'vms-djp',
+    [switch]$Add,
+    [switch]$Yes,
     [string]$App = (Join-Path $env:ProgramFiles 'DJP VMS')
 )
 $ErrorActionPreference = 'Stop'
@@ -40,13 +49,45 @@ Write-Host "         VMS_DEFAULT_SNI=$sniNow"
 Write-Host "This server's IPv4 addresses: $($mine -join ', ')"
 if (-not $NewIp) { $NewIp = (Read-Host 'New server IP').Trim() }
 if ($NewIp -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or @($NewIp.Split('.') | Where-Object { [int]$_ -gt 255 }).Count) { Fail "Not an IPv4 address: $NewIp" }
+if ($Add -and $mine -notcontains $NewIp) {
+    # The card that holds the address the server answers on now (VMS_DEFAULT_SNI), else the one with the default route.
+    $cur = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $sniNow } | Select-Object -First 1
+    if (-not $cur) {
+        $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1
+        if ($route) { $cur = Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Where-Object { $_.IPAddress -notmatch '^169\.254\.' } | Select-Object -First 1 }
+    }
+    if (-not $cur) { Fail 'No network card with an IPv4 address found.' }
+    if ((Get-NetIPInterface -InterfaceIndex $cur.InterfaceIndex -AddressFamily IPv4).Dhcp -eq 'Enabled') {
+        Fail "The card '$($cur.InterfaceAlias)' gets its address from DHCP: set a fixed address in Windows, or ask for $NewIp to be reserved."
+    }
+    $mask = [uint32]([math]::Pow(2, 32) - [math]::Pow(2, 32 - $cur.PrefixLength))
+    $net = { param($ip) $b = ([Net.IPAddress]$ip).GetAddressBytes(); [Array]::Reverse($b); [BitConverter]::ToUInt32($b, 0) -band $mask }
+    if ((& $net $NewIp) -ne (& $net $cur.IPAddress)) { Fail "$NewIp is not in the network of $($cur.IPAddress)/$($cur.PrefixLength): set it in Windows by hand." }
+    Say "Checking that nothing answers at $NewIp (the old server must be off or moved)"
+    # Ping can be blocked by a firewall: a MAC address learned for the IP after the ping counts as an answer too.
+    $pinged = Test-Connection -ComputerName $NewIp -Count 2 -Quiet
+    $mac = Get-NetNeighbor -IPAddress $NewIp -ErrorAction SilentlyContinue | Where-Object { $_.State -in 'Reachable', 'Stale', 'Delay', 'Probe' -and $_.LinkLayerAddress -notmatch '^(00-){5}00$' }
+    if ($pinged -or $mac) { Fail "Something answers at $NewIp. Switch the old VMS server off (or change its IP) first. Nothing changed." }
+    Write-Host "  Adding $NewIp/$($cur.PrefixLength) to '$($cur.InterfaceAlias)' next to $($cur.IPAddress)"
+    if (-not $Yes -and (Read-Host 'Add it? (y/N)') -notmatch '^[yY]') { Say 'Nothing changed.'; exit 0 }
+    # SkipAsSource: outgoing traffic keeps the current IP, which the building server's hosts file and firewall know.
+    New-NetIPAddress -InterfaceIndex $cur.InterfaceIndex -IPAddress $NewIp -PrefixLength $cur.PrefixLength -SkipAsSource $true | Out-Null
+    Start-Sleep -Seconds 3   # Windows checks the network for the same address meanwhile
+    if ((Get-NetIPAddress -IPAddress $NewIp -ErrorAction SilentlyContinue).AddressState -eq 'Duplicate') {
+        Remove-NetIPAddress -IPAddress $NewIp -Confirm:$false
+        Fail "Another machine uses $NewIp (Windows found a duplicate): removed it again. Switch the old server off first."
+    }
+    $mine += $NewIp
+    Say "$NewIp is on '$($cur.InterfaceAlias)'"
+}
 if ($mine -notcontains $NewIp) {
     Write-Host "WARNING: $NewIp is not set on any network card of this server yet. Set it in Windows first," -ForegroundColor Yellow
     Write-Host '         or kiosks will not reach the server at it.' -ForegroundColor Yellow
 }
 
 # Names stay, IPv4 entries are replaced by the new IP; the name goes first so kiosks using it keep working.
-$entries = @($siteNow.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^\d{1,3}(\.\d{1,3}){3}$' })
+# -Add: the current IP stays live, so it stays in the list (desk PCs with the old address keep a valid certificate).
+$entries = @($siteNow.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and ($Add -or $_ -notmatch '^\d{1,3}(\.\d{1,3}){3}$') -and $_ -ne $NewIp })
 if ($entries -notcontains $Name) { $entries = @($Name) + $entries }
 $site = (@($entries) + $NewIp) -join ', '
 $sni = $NewIp
@@ -54,7 +95,7 @@ Write-Host ''
 Write-Host "New:     VMS_SITE_ADDRESS=$site"
 Write-Host "         VMS_DEFAULT_SNI=$sni"
 if ($site -eq $siteNow -and $sni -eq $sniNow) { Say 'Already set: nothing to change.'; exit 0 }
-if ((Read-Host 'Apply? (y/N)') -notmatch '^[yY]') { Say 'Nothing changed.'; exit 0 }
+if (-not $Yes -and (Read-Host 'Apply? (y/N)') -notmatch '^[yY]') { Say 'Nothing changed.'; exit 0 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 Copy-Item .env ".env.before-ip-$stamp" -Force
