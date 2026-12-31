@@ -45,6 +45,17 @@ BEFORE YOU START
    Start a registration: the floor is a list with a default, a Batal button sits bottom right and asks first,
    the photo step shows the ID card with "Ambil ulang foto kartu". Scan one card. Then Batal > Ya, batalkan.
 
+5. PAINT OPENS ON EVERY SCAN (kiosk, when it happens; independent of steps 1-4)
+   a. Find the cause: double-click kiosk\paint-fix.cmd (changes nothing), put a card in within 120 s.
+      It logs who started Paint and says which fix applies. Log: kiosk\paint-<PC>-<time>.txt (bring it back).
+   b. Fix: in a command prompt in the kiosk folder:  paint-fix.cmd fix
+      Scanner events set to "Take no action", Paint removed from the scanner event programs, AutoPlay off; in
+      replay mode (the default) also the DocAction / DupKey autostarts removed. Backup in C:\VMS\paint-fix-backup.
+      Scan a card. Still Paint:  paint-fix.cmd fix -DisableWia   (replay mode only: WIA service off; the agent
+      does not use it in replay mode). Scan again; check the scanner still works on the kiosk screen.
+   c. Undo (if a scan stops working):  paint-fix.cmd undo   restores the state before the first fix.
+   In scanner mode "button" or "wia" it leaves DocAction and WIA alone: those modes need them.
+
 ROLLBACK BY HAND (only if step 1 reported "Rollback failed too")
    .\vms.ps1 stop, then copy backend\, web\, vms.ps1 and djp-vms-api.xml (to runtime\services\) back from the
    update-backups\<stamp>-2026-12-31 folder, then .\vms.ps1 restore C:\VMS-Backups\<date>_manual.
