@@ -703,7 +703,11 @@ function Backup([string]$kind = 'manual') {
     Wait-Database
     if (-not (Test-Path $root)) { New-Item -ItemType Directory -Force $root | Out-Null; Lock-Path $root }
     $dir = Join-Path $root ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $kind)
-    New-Item -ItemType Directory -Force $dir | Out-Null
+    # Never an existing folder: a second backup in the same minute took the first one's folder, and its clean-up on
+    # failure deleted that backup (seen in the 2026-12-31 rehearsal). Seconds make the name unique.
+    if (Test-Path $dir) { $dir = Join-Path $root ("{0}_{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmmss'), $kind) }
+    if (Test-Path $dir) { Fail "Backup folder $dir exists already: try again in a second" }
+    New-Item -ItemType Directory $dir | Out-Null
     Say "Backing up to $dir"
     $data = DataDir
     try {
