@@ -201,9 +201,8 @@ def dashboard_flow(page: Page) -> None:
 def approvals_flow(page: Page, context) -> None:
     print("approvals (super admin):")
     d = dialog(page)
-    d.get_by_role("button", name="Tampilkan").click()
     expect(d).to_contain_text(NIK["budi"])
-    step("NIK revealed (audited)")
+    step("full NIK shown")
     # Headless Chromium has no PDF viewer (the tab downloads instead), so check what the button fetched.
     with page.expect_response(lambda r: "device-form.pdf" in r.url) as res, context.expect_page() as tab:
         d.get_by_role("button", name="Formulir PDF").click()
@@ -324,7 +323,6 @@ def visitors_flow(page: Page) -> None:
     page.get_by_placeholder(re.compile("Cari nama")).fill("Budi")
     page.locator("tbody tr", has_text="Budi").first.click()
     d = dialog(page)
-    d.get_by_role("button", name="Tampilkan").click()
     expect(d).to_contain_text(NIK["budi"])
     d.get_by_role("button", name="Ubah data").click()
     form = dialog(page)
