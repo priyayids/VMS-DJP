@@ -79,11 +79,27 @@ foreach ($f in '.env', 'backend', 'web', 'vms.ps1', $Python, $ApiXml) { if (-not
 foreach ($s in $DbSvc, $ApiSvc, $WebSvc) { if (-not (Get-Service $s -ErrorAction SilentlyContinue)) { Fail "Windows service $s not found" } }
 try { $before = Invoke-RestMethod 'http://127.0.0.1:8000/api/version' -TimeoutSec 5 }
 catch { Fail 'The API does not answer. Start it (.\vms.ps1 start), check it works, then run this again.' }
-if ($before.schema_revision -eq $head) { Fail "Already updated (schema $head)." }
-if ($before.schema_revision -ne $From) { Fail "Schema is '$($before.schema_revision)', this update needs '$From' (the visitor_code update). Nothing was changed." }
+$legacyDir = Join-Path $Artifact 'legacy'
+$legacyMark = Join-Path $App 'legacy-imported-2026-12-31.txt'
+$hasLegacy = Test-Path (Join-Path $legacyDir 'legacy.dump')
+# Already updated: only the old-data step may still be due (a first run that stopped there). Once it has run, never
+# again: a second run would clear what the new server registered since.
+$onlyLegacy = $before.schema_revision -eq $head
+if ($onlyLegacy -and (-not $hasLegacy -or (Test-Path $legacyMark))) {
+    if (Test-Path $legacyMark) { Fail "Already updated (schema $head) and the old data was imported: $(Get-Content $legacyMark -TotalCount 1). Nothing to do." }
+    Fail "Already updated (schema $head)."
+}
+if ($onlyLegacy) {
+    Say "Already updated (schema $head): only the old VMS data is still to import"
+    Copy-Item (Join-Path $Artifact 'vms.ps1') vms.ps1 -Force   # this update's vms.ps1 (its backup fix), same version
+}
+elseif ($before.schema_revision -ne $From) { Fail "Schema is '$($before.schema_revision)', this update needs '$From' (the visitor_code update). Nothing was changed." }
 Say "Server OK: version $($before.version), schema $($before.schema_revision)"
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$after = $before
+$kvText = 'none'
+if (-not $onlyLegacy) {
 $rollback = Join-Path $App "update-backups\$stamp-2026-12-31"
 New-Item -ItemType Directory -Force $rollback | Out-Null
 Copy-Item .env (Join-Path $rollback '.env') -Force
@@ -169,11 +185,61 @@ try {
 Say 'Registering the API watchdog task'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'vms.ps1') watchdog-task
 if ($LASTEXITCODE) { Write-Host 'WARNING: the watchdog task was not registered; run .\vms.ps1 watchdog-task' -ForegroundColor Yellow }
+}  # end of the program update (skipped when only the old data was still to import)
 
-# --- 6. Check ------------------------------------------------------------------------------------------------
+# --- 6. Old VMS data: only when the update carries artifact\legacy (build.sh --legacy) ------------------------
+if ($hasLegacy) {
+    Write-Host ''
+    Say 'Old VMS data: backup of the server as it is now (new version, test data)'
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'vms.ps1') backup
+    if ($LASTEXITCODE) { Fail 'The backup failed: the old data was NOT imported. The update itself is applied and running.' }
+
+    $envLines = Get-Content .env
+    function DotEnv([string]$key, [string]$default) {
+        $line = $envLines | Where-Object { $_ -match "^\s*$key\s*=" } | Select-Object -Last 1
+        if ($line) { $v = ($line -split '=', 2)[1].Trim().Trim('"'); if ($v) { return $v } }
+        return $default
+    }
+    $pgBin = Join-Path $App 'runtime\pg\pgsql\bin'
+    $pgArgs = @('-h', '127.0.0.1', '-p', (DotEnv 'VMS_DB_PORT' '5432'), '-U', 'vms', '-d', 'vms')
+    function PgTool([string]$tool) {
+        $ErrorActionPreference = 'Continue'   # PowerShell 5 turns native stderr into errors; the exit code decides
+        $env:PGPASSWORD = DotEnv 'VMS_DB_MIGRATION_PASSWORD' ''
+        try { & (Join-Path $pgBin "$tool.exe") @pgArgs @args; if ($LASTEXITCODE) { throw "$tool failed ($LASTEXITCODE)" } }
+        finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
+    }
+
+    $reportDir = Join-Path $App "logs\legacy-import-$stamp"
+    Say 'Old VMS data: stopping web and API (no visits during the import)'
+    Stop-AppServices
+    $imported = $false
+    try {
+        PgTool psql -q -v ON_ERROR_STOP=1 -c 'DROP SCHEMA IF EXISTS legacy CASCADE'
+        Say 'Old VMS data: loading the old tables'
+        PgTool pg_restore --no-owner --exit-on-error (Join-Path $legacyDir 'legacy.dump')
+        # One transaction: test data cleared and old data imported together, or nothing changes.
+        Say 'Old VMS data: clearing the test data and importing (one transaction, about a minute)'
+        Py (Join-Path $App 'backend') -m app.legacy.cli --source-schema legacy --media (Join-Path $legacyDir 'images\visitor') `
+            --clear-transactions --report-dir $reportDir
+        $imported = $true
+    } catch {
+        Write-Host "Old VMS data NOT imported: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host '  The import is all or nothing: the server keeps its data as it was. The update itself is applied.' -ForegroundColor Red
+    } finally {
+        try { PgTool psql -q -c 'DROP SCHEMA IF EXISTS legacy CASCADE' } catch { Write-Host "  (could not drop schema legacy: $_)" -ForegroundColor Yellow }
+        Say 'Starting web and API'
+        Start-Service $ApiSvc; $after = Wait-Api; Start-Service $WebSvc
+    }
+    if (-not $imported) { Write-Host '  Fix the cause, then run apply-update.cmd again: it does only this step.' -ForegroundColor Red; Stop-Transcript | Out-Null; exit 1 }
+    Set-Content $legacyMark "imported $(Get-Date -Format 'yyyy-MM-dd HH:mm') from $((Get-Content (Join-Path $legacyDir 'collected-manifest.txt') -TotalCount 1 -ErrorAction SilentlyContinue))" -Encoding ASCII
+    Get-Content (Join-Path $reportDir 'summary.md') | ForEach-Object { Write-Host "  $_" }
+    Write-Host "  Row by row (ids only): $reportDir\rows.csv"
+}
+
+# --- 7. Check ------------------------------------------------------------------------------------------------
 if ($kvText -ne 'none') { Say 'Checking Kartu Visitor'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $App 'vms.ps1') check-building }
 Write-Host ''
 Write-Host "Update applied: version $($after.version), schema $($after.schema_revision)." -ForegroundColor Green
-Write-Host "  Rollback copy: $rollback"
+if (-not $onlyLegacy) { Write-Host "  Rollback copy: $rollback" }
 Write-Host '  Next: open the kiosk and the admin once (see DEPLOY-PLAN.txt, step 4).'
 Stop-Transcript | Out-Null
