@@ -8,6 +8,8 @@ Create Date: 2026-12-31 11:00:00
 import sqlalchemy as sa
 from alembic import op
 
+from app.core.config import get_settings
+
 revision = "0019"
 down_revision = "0018"
 branch_labels = None
@@ -17,7 +19,7 @@ depends_on = None
 def upgrade() -> None:
     # A connection saved only on the admin page would silently switch Kartu Visitor off: stop instead.
     host = op.get_bind().execute(sa.text("SELECT db_host FROM building_setting WHERE db_host <> ''")).scalar()
-    if host:
+    if host and not get_settings().building_db_url:
         raise RuntimeError(
             "Kartu Visitor is set on the admin page, not in .env. Run '.\\vms.ps1 building-setup' with the same "
             "values first, then update again."
@@ -53,4 +55,3 @@ def downgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("id = 1", name="ck_building_setting_single_row"),
     )
-

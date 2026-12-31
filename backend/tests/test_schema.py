@@ -18,6 +18,29 @@ def test_upgrade_downgrade_upgrade():
     migrate(url)
 
 
+def test_0019_keeps_a_page_only_kartu_visitor_connection(monkeypatch):
+    from app.core.config import get_settings
+
+    url = recreate_database("vms_test_mig")
+    migrate(url, "0018")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO building_setting (id, db_host) VALUES (1, '10.0.0.5')"))
+    monkeypatch.setenv("VMS_BUILDING_DB_URL", "")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="building-setup"):
+        migrate(url)  # saved only on the page: would switch Kartu Visitor off
+    monkeypatch.delenv("VMS_BUILDING_DB_URL")
+    monkeypatch.setenv("VMS_BUILDING_DB_HOST", "10.0.0.5")
+    monkeypatch.setenv("VMS_BUILDING_DB_USER", "vms_ro")
+    get_settings.cache_clear()
+    migrate(url)  # the update copied it into .env first
+    with engine.connect() as c:
+        assert c.execute(text("SELECT to_regclass('building_setting')")).scalar() is None
+    engine.dispose()
+    get_settings.cache_clear()
+
+
 def test_check_schema_detects_stale_db():
     url = recreate_database("vms_test_mig")
     engine = create_engine(url)
