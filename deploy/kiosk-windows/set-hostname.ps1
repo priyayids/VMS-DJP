@@ -14,7 +14,7 @@ function Say([string]$m) { Write-Host "==> $m" -ForegroundColor Cyan }
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {
     throw 'Run this from an administrator PowerShell.'
 }
-if (-not (Test-Path $Conf)) { throw "No $Conf: install the kiosk first (install.cmd)." }
+if (-not (Test-Path $Conf)) { throw "No ${Conf}: install the kiosk first (install.cmd)." }
 
 # hosts: one line for the name, replacing an older one
 $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
