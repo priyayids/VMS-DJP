@@ -463,9 +463,10 @@ function Register-Services {
     $data = DataDir
     # Behind Caddy on the same server: the API listens on localhost only and trusts Caddy's X-Forwarded-* headers.
     # One process: a second uvicorn worker on Windows failed to share the socket at boot (WinError 10022). Scans run in
-    # its thread pool, which is enough for a few kiosks.
+    # its thread pool, which is enough for a few kiosks. SelectorEventLoop: psycopg's async connection (admin live
+    # updates, app/events.py) refuses the ProactorEventLoop uvicorn picks on Windows.
     Register-WinSW $ApiSvc 'DJP VMS API' $Python `
-        '-m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1' `
+        '-m uvicorn app.main:create_app --factory --loop asyncio:SelectorEventLoop --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1' `
         @{ PYTHONPATH = $backend; PYTHONUNBUFFERED = '1' } $DbSvc
     # Forward slashes: Caddyfile values; Windows accepts them in paths.
     $fwd = { param($p) $p.Replace('\', '/') }

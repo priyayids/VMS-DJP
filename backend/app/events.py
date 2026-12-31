@@ -22,7 +22,7 @@ async def events(staff: Staff = Depends(current_staff), db: Session = Depends(ge
 
     async def stream():
         url = get_settings().database_url.replace("+psycopg", "")
-        async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
+        async with await psycopg.AsyncConnection.connect(url, autocommit=True, connect_timeout=5) as conn:
             await conn.execute(f"LISTEN {CHANNEL}")
             yield "event: ready\ndata: \n\n"
             while True:

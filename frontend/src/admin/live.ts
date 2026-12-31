@@ -13,6 +13,7 @@ const changed = () => {
 };
 
 async function run(ctl: AbortController) {
+  let wait = 3000; // doubles while the server keeps refusing (up to a minute), so a broken stream doesn't flood its log
   while (!ctl.signal.aborted) {
     try {
       const res = await fetch("/api/v1/events", { headers: { Authorization: `Bearer ${tokens.staff()}` }, signal: ctl.signal });
@@ -28,6 +29,7 @@ async function run(ctl: AbortController) {
             const msg = buf.slice(0, i);
             buf = buf.slice(i + 2);
             // "ready" too: after a reconnect, catch up on whatever changed while the stream was down
+            if (msg.startsWith("event: ready")) wait = 3000;
             if (msg.startsWith("data:") || msg.startsWith("event: ready")) changed();
           }
         }
@@ -35,7 +37,8 @@ async function run(ctl: AbortController) {
     } catch {
       // network drop or abort: retry below unless aborted
     }
-    await new Promise((r) => setTimeout(r, 3000));
+    await new Promise((r) => setTimeout(r, wait));
+    wait = Math.min(wait * 2, 60_000);
   }
 }
 
