@@ -1,6 +1,7 @@
 """Offline OCR (RapidOCR: PaddleOCR models on onnxruntime, bundled in the wheel). ID data never leaves the server."""
 
 import logging
+import os
 import threading
 from dataclasses import dataclass
 from functools import lru_cache
@@ -28,7 +29,9 @@ class Line:
 def _engine() -> Any:
     from rapidocr_onnxruntime import RapidOCR
 
-    return RapidOCR()
+    # Half the cores: one scan used every core, and the single API process must keep answering other requests meanwhile.
+    n = max(1, (os.cpu_count() or 2) // 2)
+    return RapidOCR(intra_op_num_threads=n, inter_op_num_threads=n)  # global keys: RapidOCR copies them to each model
 
 
 def _respace(gray: Any, box: tuple[float, float, float, float], text: str, chars: list, char_boxes: list) -> str:

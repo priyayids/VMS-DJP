@@ -182,6 +182,7 @@ def kiosk_returning(
 def kiosk_ocr(body: OcrIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)) -> OcrOut:
     code = code_of(db, body.id_type_id)
     images = [storage.decode_jpeg(b, MAX_IMAGE_BYTES) for b in body.images]
+    db.commit()  # ends the transaction holding the kiosk row (last_seen_at): OCR takes seconds
     parsed, side = Parsed(), 0
     if body.ocr:
         faces = [read_lines(img) for img, _, _ in images]
