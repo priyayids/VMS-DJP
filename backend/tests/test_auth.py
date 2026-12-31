@@ -145,4 +145,4 @@ def test_remember_me_issues_a_thirty_day_token(client, db):
         "/api/v1/auth/login", json={"username": u.username, "password": "secret-pass", "remember": True}
     ).json()
     ttl = lambda t: (lambda p: p["exp"] - p["iat"])(jwt.decode(t["access_token"], options={"verify_signature": False}))  # noqa: E731
-    assert abs(ttl(short) - 4 * 3600) < 2 and abs(ttl(long) - 30 * 24 * 3600) < 2  # exp is whole seconds
+    assert abs(ttl(short) - 8 * 3600) < 2 and abs(ttl(long) - 30 * 24 * 3600) < 2  # exp is whole seconds

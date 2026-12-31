@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # Encrypts the passwords saved on the Kartu Visitor admin page (any text, 32+ characters). Losing or changing it
     # only means entering those passwords again.
     settings_key: str = ""  # shorter than 32: no key (compose passes an empty value when it is unset)
-    jwt_ttl_minutes: int = 240  # 4-hour staff session (no "Ingat saya")
+    jwt_ttl_minutes: int = 480  # 8-hour staff session (no "Ingat saya")
     jwt_remember_days: int = 30  # "Ingat saya" on the admin login
     timezone: str = "Asia/Jakarta"
     version_file: Path = REPO_ROOT / "VERSION"
