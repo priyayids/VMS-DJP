@@ -82,6 +82,7 @@ export function Invite() {
         purpose_id: lv?.purpose_id ? String(lv.purpose_id) : p.purpose_id, floor_id: lv?.floor_id ? String(lv.floor_id) : p.floor_id,
       }));
       if (r.face_photo && !face) setFace(r.face_photo.split(",", 2)[1]);
+      if (r.id_card_photo && !card) setCard(r.id_card_photo.split(",", 2)[1]); // stored card: no upload needed, "Ganti file" replaces it
       setFound(true);
     } catch { /* lookup is a convenience; the form still works */ }
   };
