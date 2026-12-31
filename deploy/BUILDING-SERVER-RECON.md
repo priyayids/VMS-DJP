@@ -82,7 +82,7 @@ Windows and this script does not apply.
 
 ## 1. What we need, and where it goes on our side
 
-| We need | Found in the txt under | Our setting (`building-setup` / Admin → Kartu Visitor) |
+| We need | Found in the txt under | Our setting (`building-setup`) |
 |---|---|---|
 | Server IP, the DB port, whether MariaDB listens on the LAN | SYSTEM, LISTENING PORTS, MARIADB SERVER CONFIG (`bind-address`) | `VMS_BUILDING_DB_HOST`, `_PORT` |
 | Database name | DATABASE (`SHOW DATABASES`) | `VMS_BUILDING_DB_NAME` (`vms_kpdjpnew` assumed) |

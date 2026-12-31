@@ -20,7 +20,7 @@
   live       Follow the API log as readable lines (local time, status, path, duration, request ID).
   errors     Follow only API errors (server errors and failed requests with status 5xx).
   save-logs  Save the last hours of all logs to logs\export\ for a ticket: .\vms.ps1 save-logs 24
-  building-setup  Set the Kartu Visitor connection in .env (then the admin page is read only), restart, test.
+  building-setup  Set the Kartu Visitor connection in .env (its only place), restart, test.
   check-building  Test that connection, list the values it sees (areas, instansi, visitor codes) and save their
              table layout to reports\.
   backup     Back up the database, media files and the local CA now.

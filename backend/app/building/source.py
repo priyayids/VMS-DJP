@@ -18,7 +18,7 @@ import paramiko
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.building.config import settings
+from app.core.config import get_settings as settings  # .env only (VMS_BUILDING_*), set by vms.ps1 building-setup
 
 # Only today's visit that has not checked out belongs to the visitor at the kiosk.
 # "Not checked out" = the zero date (NOT NULL column), seen on site 2026-12-11. A visitor code is 4 digits,
