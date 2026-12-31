@@ -99,4 +99,6 @@ def run() -> None:
     else:
         driver = LinuxReplayDriver(s.script, s.python or sys.executable)
     origins = [o.strip() for o in s.allowed_origins.split(",") if o.strip()]
-    uvicorn.run(create_app(driver, origins), host="127.0.0.1", port=s.port)  # localhost only, by design
+    # No access log: the scan screen polls /status every 2 s, which filled agent.log between agent restarts. Localhost
+    # only, by design.
+    uvicorn.run(create_app(driver, origins), host="127.0.0.1", port=s.port, access_log=False)
