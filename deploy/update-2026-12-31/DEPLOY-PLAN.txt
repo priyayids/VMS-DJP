@@ -90,7 +90,28 @@ ROLLBACK BY HAND (only if step 1 reported "Rollback failed too")
    Undo: Remove-NetIPAddress -IPAddress 10.247.251.7, then copy .env.before-ip-<stamp> back to .env and
    runtime\services\djp-vms-web.xml.before-ip-<stamp> back to djp-vms-web.xml, Restart-Service djp-vms-web.
 
-ANOTHER IP LATER (or to use the name vms-djp): change-ip.cmd <new IP>, e.g. change-ip.cmd 10.247.251.30
+7. AFTER THE IP MOVE: KARTU VISITOR, DESK PCS (folders on the USB disk, double-click on the PC named)
+   a. Building server /etc/hosts (Kartu Visitor error 2013 "Lost connection ... timed out" after "port reachable"):
+      MariaDB there resolves our IP by reverse DNS and stalls. On the building terminal, as root:
+        cp -n /etc/hosts /etc/hosts.bak-vms-ip
+        echo '10.247.251.7 djp-vms-server-new' >> /etc/hosts
+        mysqladmin flush-hosts
+      (or building-hosts\fix-building-hosts.cmd on the VMS server, over SSH). No restart on either side.
+   b. Check with a visit that is OPEN today: building-check\check-visit.cmd [visitorID] on the VMS server. It shows
+      each condition the kiosk uses (visitor_code 4 digits, today, not checked out, area, instansi), sets
+      VMS_BUILDING_AREA_ID to that visit's area if it differs (backup .env.before-building-*, API restart) and
+      writes kartu-visitor-report-*.md beside itself (no names, no ID numbers).
+      On the kiosk the visitor types the visitor CODE (e.g. 289 for 0289), not the visitorID.
+      A visit the lobby has checked out is not found (404 badge_not_found): that is correct.
+      Seen 2026-12-31: visitorID 1606, code 0289, area A-0003 matched; 404 only because checked out at 16:30.
+   c. Desk PCs: desk-pc\add-vms-name.cmd maps vms-djp / vms.djp.local to 10.247.251.7 in hosts and installs the
+      server's CA (fingerprint checked) so https://vms-djp opens without the "not secure" warning, until site IT
+      adds the DNS record vms-djp -> 10.247.251.7.
+   d. Kiosks: djp-kiosk-windows\ - paste the kiosk link https://10.247.251.7/?kiosk_token=... into url.txt, then
+      INSTALL-KIOSK.cmd (new kiosk or update; the desktop icon opens that link).
+   e. Web-only fixes after this update: update-web-<date>\apply-web-update.cmd (pages only, backup, no restart).
+
+ (or to use the name vms-djp): change-ip.cmd <new IP>, e.g. change-ip.cmd 10.247.251.30
    Set the new IP in Windows first. With an IP given it shows old and new and writes only on "y":
    VMS_SITE_ADDRESS / VMS_DEFAULT_SNI in .env and the web service (backups *.before-ip-<stamp> next to them),
    keeps the name vms-djp in the list, restarts the web service, checks https on the new IP.

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+### Fixed
+- Daftarkan Tamu: a returning guest's stored ID card photo is filled in with their details (the server already sent
+  it; the page only used the face photo).
+- `vms.ps1 backup`: a second backup in the same minute no longer reuses the first one's folder (its clean-up could
+  delete the first backup).
+- Legacy import reports are written as UTF-8 (Windows' default encoding crashed on some company names).
+
+### Added
+- Old VMS cutover in the 2026-12-31 server update: `collect-old.cmd` on the old server, the old tables converted to
+  a PostgreSQL schema, `vms-import --source-schema --clear-transactions`; accounts and masters made on the new
+  server are kept.
+- Site tools in `deploy/update-2026-12-31/`: take over the old server's IP (`change-ip.cmd`), web-only updates,
+  building `/etc/hosts` fix, Kartu Visitor visit check, desk PC hosts + CA install, kiosk installer from `url.txt`.
+
 ## 0.4.0 — 2026-11-15
 ### Added
 - **Integration API** for other systems (the building-floor VMS), `/api/integration/v1`, behind an API key

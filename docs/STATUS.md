@@ -213,6 +213,23 @@ the new server takes the old IP 10.247.251.7.
   Not tested: the double-click launchers of apply-update and change-ip on the real server (collect-old.cmd did run
   on the old Server 2012).
 
+## Site day 2026-12-31 (deployed: update 0017 -> 0019 with the old data, IP .7 added)
+- The first USB stick corrupted files on write (exFAT, pulled without Eject): reformatted, the update now travels
+  as one zip with a .sha256, every copy is read back from a fresh mount before handing it over.
+- After the IP move: Kartu Visitor 2013 timeout again (building MariaDB reverse DNS): fixed by adding
+  10.247.251.7 to the building server's /etc/hosts (`deploy/update-2026-12-31/building-hosts/`).
+- Kartu Visitor 404: `building-check/check-visit.cmd` runs the kiosk lookup step by step. Real visit 1606 (code
+  0289, area A-0003): settings correct, 404 only because the lobby had checked it out. Still to see on site: one
+  open visit found from the kiosk.
+- Daftarkan Tamu did not prefill the stored ID card photo (the API sent it, `Invite.tsx` ignored it): fixed,
+  shipped as `update-web-2026-12-31` (pages only); e2e_admin checks it.
+- `scripts/e2e_admin.py`: two reveal-button clicks removed (the button went with 2f3d124); `log_flow` still
+  fails on the busier log page, fix it.
+- Desk PCs: `desk-pc/add-vms-name.cmd` (hosts + CA). Kiosk: `djp-kiosk-windows` reads the link from url.txt.
+- Not committed at the end of the day: Invite fix, e2e changes, desk-pc, building-hosts, building-check,
+  the web update script (`update-web/`) and the kiosk url.txt installer (`kiosk-url/`, put beside a copy of
+  deploy/kiosk-windows + agent + the offline wheels/UsbDk, as on the USB disk).
+
 ## TODO: Kartu Visitor integration, next deploy (noted 2026-12-30, from the integration report)
 Kept out of the integration report for management (owner's decision); fix on the next deploy:
 - On site, from the VMS server: confirm port 8022 is reachable, run `check-building` until "Images: sftp" works,
