@@ -182,8 +182,9 @@ or kiosk hosts, building server `/etc/hosts` for the MariaDB reverse-DNS stall).
 - Admin: put "Lantai 2- DC DJP" first in Master Data → Lantai, so it is the kiosk default.
 - To use the name `vms-djp`: `change-ip.ps1` with the current IP adds it; then a DNS record, or `set-hostname.ps1`
   per kiosk (that script failed to parse until eaa5c77).
-- Windows kiosk Paint on every scan: still open. Find the source on site (Scanner properties > Events, Plustek button
-  utility) and set "Take no action"; only if impossible, have the agent close it.
+- Windows kiosk Paint on every scan: still open. On site run `update-2026-12-31/kiosk/paint-fix.cmd` (diagnose logs
+  who starts Paint), then `paint-fix.cmd fix` / `fix -DisableWia`; `undo` restores. Tested on the VM without a real
+  scan. Only if it fails: have the agent close Paint.
 - Left as is (owner's ruling): the raw "Terjadi kesalahan (invalid_number)." text in admin forms, and required-field
   messages that follow the browser language.
 
