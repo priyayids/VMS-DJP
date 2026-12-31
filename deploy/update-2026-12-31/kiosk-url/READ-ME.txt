@@ -1,0 +1,15 @@
+DJP VMS kiosk for Windows 10/11 (offline). New kiosk and the existing kiosk alike: re-running updates the agent
+and moves it to the server in the link.
+
+1. Copy this whole folder to the kiosk PC: C:\djp-kiosk-windows
+2. Open url.txt (Notepad), paste the kiosk link https://10.247.251.7/?kiosk_token=kiosk_... on its own line, save.
+3. Log in as the kiosk user (local account), scanner plugged in and ON (hold button 3 s, light green).
+4. Double-click INSTALL-KIOSK.cmd, click Yes. Check the lines "Kiosk user:" and "Kiosk link:".
+5. Plustek driver (new kiosk only): English > Next > Install > calibration sheet > Start > Finish >
+   "No, I will restart later"
+6. The desktop icon "DJP VMS Kiosk" opens the kiosk full screen with that link. Restart Windows once.
+7. Check http://127.0.0.1:8765/status shows "connected". Then delete C:\djp-kiosk-windows (it holds the token).
+   "UsbDk setup did not finish": restart Windows and run INSTALL-KIOSK.cmd again.
+Check the copy first: in PowerShell, cd C:\djp-kiosk-windows, then
+   Get-Content SHA256SUMS | % { $h,$f = $_ -split '  ',2; if ((Get-FileHash $f).Hash -ne $h.ToUpper()) { "BAD $f" } }
+prints nothing when every file is intact.

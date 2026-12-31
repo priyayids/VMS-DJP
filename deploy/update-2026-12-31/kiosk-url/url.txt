@@ -1,0 +1,4 @@
+# Paste the kiosk link on the next line, save, then double-click INSTALL-KIOSK.cmd.
+# The link comes from the admin (Akses > kiosk) or from .\vms.ps1 add-kiosk "Kiosk Lobi 2" on the server.
+# Use the IP form: https://10.247.251.7/?kiosk_token=kiosk_...   One token per kiosk. The token is a secret.
+
