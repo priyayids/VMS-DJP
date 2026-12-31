@@ -708,7 +708,8 @@ function Backup([string]$kind = 'manual') {
     try {
         Pg pg_dump -d vms -Fc -f "$dir\db.dump"
         Run (Join-Path $PgBin 'pg_restore.exe') --list "$dir\db.dump" | Out-Null   # proves the dump is readable
-        Run tar.exe -czf "$dir\media.tgz" -C (EnvValue 'VMS_MEDIA_DIR' "$data\media") .
+        # Photos only in monthly, manual and pre-restore backups: a full copy every night filled the disk in 2-3 years.
+        if ($kind -ne 'daily') { Run tar.exe -czf "$dir\media.tgz" -C (EnvValue 'VMS_MEDIA_DIR' "$data\media") . }
         if (Test-Path "$data\caddy\pki") { Run tar.exe -czf "$dir\caddy-ca.tgz" -C "$data\caddy" pki }
         Get-ChildItem $dir -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content -Encoding ASCII (Join-Path $dir 'SHA256SUMS')
@@ -995,7 +996,8 @@ function Restore([string]$dir) {
         exit 1
     }
     $dir = (Resolve-Path $dir).Path
-    foreach ($f in 'db.dump', 'media.tgz') { if (-not (Test-Path (Join-Path $dir $f))) { Fail "$f missing in $dir" } }
+    if (-not (Test-Path (Join-Path $dir 'db.dump'))) { Fail "db.dump missing in $dir" }
+    $withMedia = Test-Path (Join-Path $dir 'media.tgz')   # daily backups hold the database only
     $sums = Join-Path $dir 'SHA256SUMS'
     if (Test-Path $sums) {
         foreach ($line in Get-Content $sums) {
@@ -1003,7 +1005,11 @@ function Restore([string]$dir) {
             if ((Get-FileHash (Join-Path $dir $name) -Algorithm SHA256).Hash -ne $hash) { Fail "$name is damaged (checksum mismatch)" }
         }
     }
-    Write-Host "This REPLACES the current database and media files with $dir." -ForegroundColor Yellow
+    if ($withMedia) { Write-Host "This REPLACES the current database and media files with $dir." -ForegroundColor Yellow }
+    else {
+        Write-Host "This REPLACES the current database with $dir. It holds no photos: the current media files stay." -ForegroundColor Yellow
+        Write-Host 'If the media folder itself was lost, restore the latest monthly backup first, then this one.' -ForegroundColor Yellow
+    }
     if ((Read-Host 'Type RESTORE to continue') -cne 'RESTORE') { Fail 'Cancelled' }
     Backup 'pre-restore'   # also starts the database
     foreach ($s in $WebSvc, $ApiSvc) { Stop-Service $s -Force }
@@ -1011,9 +1017,11 @@ function Restore([string]$dir) {
     try {
         Say 'Restoring database'
         Pg pg_restore -d vms --clean --if-exists --single-transaction "$dir\db.dump"
-        Say 'Restoring media files'
-        Get-ChildItem $media -Force | Remove-Item -Recurse -Force
-        Run tar.exe -xzf "$dir\media.tgz" -C $media
+        if ($withMedia) {
+            Say 'Restoring media files'
+            Get-ChildItem $media -Force | Remove-Item -Recurse -Force
+            Run tar.exe -xzf "$dir\media.tgz" -C $media
+        }
     } catch {
         Warn "Restore failed: $_. The database step is all-or-nothing; the pre-restore backup holds the previous state."
         throw

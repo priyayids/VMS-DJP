@@ -66,7 +66,7 @@ The building database is reachable only from this server, so every integration t
 | 8 | `.\vms.ps1 add-kiosk "<name>"` | One token per kiosk; install each kiosk |
 | 9 | Admin → Access Keys | Only if the building calls our API: a key limited to their server's IP; set `VMS_INTEGRATION_DOCS=false` |
 | 10 | `.env` | `VMS_BACKUP_DIR` (install asked, default `D:\VMS-Backups`); arrange a copy to the NAS |
-| 11 | `.\vms.ps1 backup` | First backup (then one every night); check the folder has `db.dump`, `media.tgz`, `caddy-ca.tgz`, `SHA256SUMS` |
+| 11 | `.\vms.ps1 backup` | First backup (then one every night); check the folder has `db.dump`, `media.tgz`, `caddy-ca.tgz`, `SHA256SUMS` (nightly dailies have no `media.tgz`) |
 | 12 | Legacy cutover | Only if the old data is moved now (`legacy/README.md`) |
 | 13 | Acceptance test | `OFFLINE.md` §7, including a real lobby badge from today through the kiosk |
 | 14 | Handover sheet | Kiosk names and tokens, CA SHA-256, admin account owner, where `.env` is kept, server IP/DNS, vendor contact |

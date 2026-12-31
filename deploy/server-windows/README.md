@@ -105,11 +105,12 @@ The services also appear in *Services* (`services.msc`) as "DJP VMS ...".
   `..._pre-restore\`.
 - **Contents:**
   - `db.dump`: the database (`pg_dump`). Every backup checks that the dump can be read back.
-  - `media.tgz`: ID images and face photos.
+  - `media.tgz`: ID images and face photos. Not in daily backups: only monthly, manual and pre-restore ones.
   - `caddy-ca.tgz`: the local certificate authority.
   - `SHA256SUMS`: checksums, verified before a restore.
 - **Retention:** the last `BACKUP_KEEP_DAILY` (default 14) daily and `BACKUP_KEEP` (default 12) monthly backups, each a
-  full copy: plan disk space for about 26 times the photo folder. Manual and pre-restore backups are never
+  full database dump; photos are in the 12 monthly ones only, so plan disk space for about 13 times the photo
+  folder. A disk failure can lose up to a month of photos (the database keeps every visit). Manual and pre-restore backups are never
   deleted automatically.
 - **Restore:** `.\vms.ps1 restore D:\VMS-Backups\2026-11-01_0200_monthly`. You must type `RESTORE` to confirm. It
   first makes a `pre-restore` backup, then replaces the database and media. An older backup is migrated to the
