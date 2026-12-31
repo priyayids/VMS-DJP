@@ -6,6 +6,12 @@ WHAT CHANGES
            NIP/passport/other IDs from 5 characters, 10 login tries per 5 minutes, 8-hour session), new vms.ps1,
            API service gets "--loop asyncio:SelectorEventLoop" (admin live updates on Windows), a new task
            "DJP VMS - API watchdog" (restarts a hung API), database schema 0019.
+  Data   : the old VMS data (old server 10.247.251.7, copied 2026-12-31 14:32, final) replaces the test data:
+           visitors, visits, check-ins, photos, audit log, Kartu Visitor lookups and companies are emptied first,
+           then 3,321 visitors, 12,420 visits, 7,336 check-ins, 1,396 photos and 21,788 log lines come in.
+           Accounts, kiosks, master data and settings stay. An old account whose username already exists here, or
+           an old floor/purpose/staff name already made here, is not added again: the one here is used.
+           Visits on the old system after 14:32 on 2026-12-31 are not in it.
   Kiosk  : scanner agent code only (quieter log). Screens come from the server.
 KEPT AS IT IS
   .env (one exception below), data, photos, database content, kiosk tokens, Caddyfile, certificate authority,
@@ -25,13 +31,24 @@ BEFORE YOU START
      d. stops web and API, keeps a rollback copy in C:\Program Files\DJP VMS\update-backups\<stamp>-2026-12-31,
         replaces backend\, web\ and vms.ps1, adds --loop to the API service.
      e. starts; the schema goes to 0019.
-     f. registers the watchdog task, runs check-building.
+     f. registers the watchdog task.
+     g. old VMS data: a second backup (C:\VMS-Backups\<date>_manual), stops web and API, loads the old tables,
+        empties the test data and imports the old data in ONE transaction (about a minute), starts again and
+        prints the table of counts (rows read = imported + merged + archived + rejected).
+     h. runs check-building.
    Ends with "Update applied: version 0.4.0, schema 0019." Log: C:\Program Files\DJP VMS\logs\update-2026-12-31-*.log
    If anything fails after the stop, it puts the previous version back by itself (schema back to 0017,
    old files back) and says "Rolled back".
+   If only step g fails ("Old VMS data NOT imported"): the server runs the new version with its data unchanged
+   (all or nothing). Fix the cause, double-click apply-update.cmd again: it then does only step g. After a
+   successful import it refuses to run again (it would empty what was registered since).
+   Expected in the table: images 1,396 imported, 4,771 rejected (4,130 photos of the 2018 PHP system, 641 photos
+   missing on the old server itself); visits 28 rejected (their visitor was deleted in the old system).
 
 2. CHECK THE SERVER (PowerShell as Administrator in C:\Program Files\DJP VMS)
      .\vms.ps1 status            all three services Running
+   Admin: Pengunjung shows the old visitors with their photos, Kunjungan the old visits; an old staff account
+   logs in with its old password.
      .\vms.ps1 check-building    "Kartu Visitor connection OK"
      Get-ScheduledTask 'DJP VMS - API watchdog'    present, Ready
    Admin in a browser: log in, open Kunjungan Hari Ini, it updates by itself when a visit changes.
@@ -60,8 +77,21 @@ ROLLBACK BY HAND (only if step 1 reported "Rollback failed too")
    .\vms.ps1 stop, then copy backend\, web\, vms.ps1 and djp-vms-api.xml (to runtime\services\) back from the
    update-backups\<stamp>-2026-12-31 folder, then .\vms.ps1 restore C:\VMS-Backups\<date>_manual.
 
-LATER, ONLY WHEN THE SERVER IP CHANGES (or to use the name vms-djp): change-ip.cmd
-   Set the new IP in Windows first. change-ip.cmd asks for the IP, shows old and new, writes only on "y":
+6. TAKE OVER THE OLD SERVER'S ADDRESS 10.247.251.7 (after steps 1-2)
+   a. Switch the old VMS server (10.247.251.7) off, or give it another IP. Two machines cannot share one IP.
+   b. On this server double-click change-ip.cmd, accept the prompt. No typing:
+        - stops if anything still answers at 10.247.251.7 ("Switch the old VMS server off first"): nothing changed;
+        - stops if the network card gets its address from DHCP: set a fixed address in Windows first;
+        - adds 10.247.251.7 to the card BESIDE 10.247.251.199 (both keep working, the remote session stays up;
+          outgoing traffic keeps .199, so the building server needs no change), writes .env and the web service
+          (backups *.before-ip-<stamp>), restarts the web service, checks https://10.247.251.7.
+   c. Check: from a desk PC open https://10.247.251.7 (the address people used for the old VMS): the new admin.
+      PCs that open https://10.247.251.199 by IP may now get a certificate warning: use 10.247.251.7 or vms-djp.
+   Undo: Remove-NetIPAddress -IPAddress 10.247.251.7, then copy .env.before-ip-<stamp> back to .env and
+   runtime\services\djp-vms-web.xml.before-ip-<stamp> back to djp-vms-web.xml, Restart-Service djp-vms-web.
+
+ANOTHER IP LATER (or to use the name vms-djp): change-ip.cmd <new IP>, e.g. change-ip.cmd 10.247.251.30
+   Set the new IP in Windows first. With an IP given it shows old and new and writes only on "y":
    VMS_SITE_ADDRESS / VMS_DEFAULT_SNI in .env and the web service (backups *.before-ip-<stamp> next to them),
    keeps the name vms-djp in the list, restarts the web service, checks https on the new IP.
    Then, outside the server (the script prints these too):

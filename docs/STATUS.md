@@ -188,6 +188,31 @@ or kiosk hosts, building server `/etc/hosts` for the MariaDB reverse-DNS stall).
 - Left as is (owner's ruling): the raw "Terjadi kesalahan (invalid_number)." text in admin forms, and required-field
   messages that follow the browser language.
 
+## Old VMS cutover in the 31 Dec update (2026-12-31, on `dev`, not deployed)
+Owner's decisions: the old-server copy of 2026-12-31 14:32 is final; the update empties the new server's test data
+(visitors, visits, attendance, photos, audit log incl. Kartu Visitor lookups, companies) and imports the old data;
+accounts, kiosks, masters, settings stay; an old username or master name already on the new server is not added
+again (the new-server one is used); the 2018 PHP-era photos and photos only in old backups are left out; afterwards
+the new server takes the old IP 10.247.251.7.
+- `deploy/legacy/collect-old.cmd`: run on the old server (live app `E:\djp-vms\djp-vms-2026-12-21\djp-vms`), writes
+  `old.sql` + `images\visitor` beside itself. Collected: 11.1 MB dump, 3,609 files.
+- `app.legacy.to_pg`: legacy MySQL tables -> a PostgreSQL schema; `vms-import --source-schema legacy
+  --clear-transactions` imports from it on the server (no MySQL there). Test: importing from the copy equals
+  importing from MySQL (counts, row outcomes, data).
+- `update-2026-12-31/build.sh --legacy <folder>` packs it (with a trial import); `apply-update.ps1` step g: backup,
+  load, clear + import in one transaction, drop the schema; a rerun at 0019 does only that step, and never after a
+  successful import (marker `legacy-imported-2026-12-31.txt`).
+- `vms.ps1 backup`: a second backup in the same minute reused the first one's folder and its clean-up deleted it;
+  now the name gets seconds.
+- `change-ip.cmd` without arguments adds 10.247.251.7 beside the current IP (refuses if it answers or the card is DHCP;
+  SkipAsSource keeps outgoing traffic, and the building server's view, on .199).
+- Rehearsed on the Server 2022 VM from schema 0017 with the real data: whole update 60 s, counts as in the build's
+  trial import (3,321 visitors, 12,420 visits, 7,336 attendance, 1,393 photo files, 21,788 audit), accounts/kiosks/
+  floors kept, admin login and an imported ID card served; retry path and the refusal after import; change-ip
+  refusal on DHCP and on an IP in use, add on a fixed address with https on the new IP, then reverted.
+  Not tested: the double-click launchers of apply-update and change-ip on the real server (collect-old.cmd did run
+  on the old Server 2012).
+
 ## TODO: Kartu Visitor integration, next deploy (noted 2026-12-30, from the integration report)
 Kept out of the integration report for management (owner's decision); fix on the next deploy:
 - On site, from the VMS server: confirm port 8022 is reachable, run `check-building` until "Images: sftp" works,

@@ -5,9 +5,10 @@ Steps for the site: [DEPLOY-PLAN.txt](DEPLOY-PLAN.txt) (copied to the USB disk a
 | Path | What |
 |---|---|
 | `build.sh` | Builds `artifact/` (compiled backend, web, `vms.ps1`, manifest, checksums) and `kiosk/agent/`, `kiosk/set-hostname.ps1` |
-| `apply-update.cmd` / `.ps1` | Server update, run as Administrator. Stops unless the live schema is 0017 |
+| `apply-update.cmd` / `.ps1` | Server update, run as Administrator. Stops unless the live schema is 0017. With `artifact/legacy/`: then empties the test data and imports the old VMS data in one transaction (rerun at 0019 does only that, once) |
 | `copy_building_settings.py` | Run by the update with the old backend: copies Kartu Visitor settings saved on the old admin page into `.env` (0019 drops that table) |
-| `change-ip.cmd` / `.ps1` | Moves the server to a new IP: `.env` and the web service XML, then prints what is outside the server |
+| `build.sh --legacy <folder>` | Also packs the old VMS data (from `deploy/legacy/collect-old.cmd`) into `artifact/legacy/`: the old tables as a PostgreSQL schema, the photos, a trial import's counts. Personal data: `artifact/` is git-ignored |
+| `change-ip.cmd` / `.ps1` | No argument: adds 10.247.251.7 (the old server's IP) beside the current IP, stops if it is in use or the card is DHCP; with an IP: moves to it (asks). Then `.env`, the web service XML, and what is outside the server |
 | `kiosk/kiosk-update.cmd` / `.ps1` | Kiosk: replaces the agent code in `C:\VMS\agent`, restarts its task |
 | `kiosk/paint-fix.cmd` / `.ps1` | Kiosk: logs what opens Paint on a scan (`diagnose`), switches it off (`fix`, `fix -DisableWia`), `undo` |
 
