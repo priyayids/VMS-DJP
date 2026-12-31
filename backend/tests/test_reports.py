@@ -171,7 +171,7 @@ def _pdf_text(content: bytes) -> str:
     return b"".join(zlib.decompress(s) for s in streams if s[:1] == b"x").decode("latin-1")
 
 
-def test_device_form_full_nik_only_with_reveal_permission_and_audited(client, db):
+def test_device_form_full_nik_for_any_staff_and_audited(client, db):
     from app.audit.models import AuditEvent
     from app.visitors.models import Visitor
 
@@ -182,13 +182,11 @@ def test_device_form_full_nik_only_with_reveal_permission_and_audited(client, db
         )
     db.flush()
     nik = db.get(Visitor, v.visitor_id).id_number
-    admin, guard = make_user(db, "SUPER_ADMIN"), make_user(db, "SECURITY")
-    full = client.get(f"/api/v1/visits/{v.id}/device-form.pdf", headers=auth_header(admin)).content
-    masked = client.get(f"/api/v1/visits/{v.id}/device-form.pdf", headers=auth_header(guard)).content
-    assert nik in _pdf_text(full) and nik not in _pdf_text(masked)
+    guard = make_user(db, "SECURITY")
+    full = client.get(f"/api/v1/visits/{v.id}/device-form.pdf", headers=auth_header(guard)).content
+    assert nik in _pdf_text(full)
     assert "Laptop 11" in _pdf_text(full) and "DISETUJUI" in _pdf_text(full) and "Seksi PERKASA" in _pdf_text(full)
-    assert db.query(AuditEvent).filter_by(action="VIEW_ID", actor_user_id=admin.id).count() == 1
-    assert db.query(AuditEvent).filter_by(action="VIEW_ID", actor_user_id=guard.id).count() == 0
+    assert db.query(AuditEvent).filter_by(action="VIEW_ID", actor_user_id=guard.id).count() == 1
 
 
 def test_xlsx_neutralises_formulas_from_kiosk_input(client, db):

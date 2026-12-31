@@ -4,7 +4,6 @@ PERMISSIONS: tuple[str, ...] = (
     "visit.checkout",
     "visit.invite",  # register a guest from the admin (employee registration)
     "visitor.edit",
-    "visitor.view_id",
     "master.manage",
     "user.manage",
     "role.manage",

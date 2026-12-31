@@ -38,9 +38,7 @@ def document_file(
     if doc is None:
         raise HTTPException(404, "not_found")
     if doc.document_type != "FACE_PHOTO":  # default deny: anything but a face photo is an identity document
-        # ID images may be needed by audit or police; every look is recorded, and only permitted roles get one.
-        if "visitor.view_id" not in staff.permissions:
-            raise HTTPException(403, "forbidden")
+        # ID images may be needed by audit or police: any staff may look (owner's ruling), every look is recorded.
         record(
             db,
             action="VIEW_ID_IMAGE",

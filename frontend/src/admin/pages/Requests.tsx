@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Check, Columns3, Eye, FileText, Laptop, LogIn, X } from "lucide-react";
+import { Check, Columns3, FileText, Laptop, LogIn, X } from "lucide-react";
 import * as api from "../../api/admin";
 import { errorMessage } from "../../api/errors";
 import type { Presence, Status, VisitDetail, VisitRow } from "../../api/types";
@@ -126,6 +126,13 @@ export function RequestModal({ id, onClose, onChanged }: { id: number; onClose: 
   const { data: person } = useLoad(async () => (r ? api.visitorDetail(r.visitor.id) : null), [r?.visitor.id]);
   const { data: escorts } = useLoad(() => api.masters("escort-staff"));
   const [nik, setNik] = useState<string | null>(null);
+  // Full ID number as soon as the detail opens (owner's ruling); each load is still logged as VIEW_ID.
+  useEffect(() => {
+    if (r?.visitor.id == null) return;
+    let alive = true;
+    api.revealIdNumber(r?.visitor.id).then((x) => alive && setNik(x.id_number), (e) => alive && toast(errorMessage(e), "err"));
+    return () => { alive = false; };
+  }, [r?.visitor.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [rejecting, setRejecting] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   const [escort, setEscort] = useState("");
@@ -157,13 +164,6 @@ export function RequestModal({ id, onClose, onChanged }: { id: number; onClose: 
     if (!escort) return setFormErr("Pilih pendamping.");
     act(() => api.approveCheckIn(r.id, Number(escort)), `${personName(r.visitor.name)} disetujui & check-in`);
   };
-  const reveal = async () => {
-    try {
-      setNik((await api.revealIdNumber(r.visitor.id)).id_number);
-    } catch (e) {
-      toast(errorMessage(e), "err");
-    }
-  };
 
   return (
     <>
@@ -193,7 +193,6 @@ export function RequestModal({ id, onClose, onChanged }: { id: number; onClose: 
           <p>
             {r.company ? companyName(r.company.name) : "Tanpa instansi"}<span aria-hidden> · </span>
             <span className="mono">{r.visitor.id_type_name} {nik ?? r.visitor.id_number_masked}</span>
-            {can("visitor.view_id") && !nik && <> <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button></>}
           </p>
           {person && person.visit_count > 1 && <p className="small">{person.visit_count - 1} kunjungan sebelumnya</p>}
         </div>

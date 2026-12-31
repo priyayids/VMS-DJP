@@ -344,20 +344,11 @@ def device_form_pdf(visit_id: int, staff: Staff = Depends(current_staff), db: Se
     visitor = db.get(Visitor, visit.visitor_id) if visit else None
     if visitor is None:
         raise HTTPException(404, "not_found")
-    # A signed declaration needs the full NIK; staff without the reveal permission get it masked, as everywhere else.
-    if "visitor.view_id" in staff.permissions:
-        id_number = visitor.id_number or "-"
-        record(
-            db,
-            action="VIEW_ID",
-            entity_type="visitor",
-            entity_id=visitor.id,
-            staff=staff,
-            detail={"via": "device_form"},
-        )
-        db.commit()
-    else:
-        id_number = mask_id(visitor.id_number).replace("•", "*").replace("–", "-")
+    # A signed declaration needs the full NIK; the look is logged like any other.
+    id_number = visitor.id_number or "-"
+    record(db, action="VIEW_ID", entity_type="visitor", entity_id=visitor.id, staff=staff,
+           detail={"via": "device_form"})  # fmt: skip
+    db.commit()
     pdf = device_form.render(
         name=detail.visitor.name,
         id_number=id_number,

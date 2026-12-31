@@ -41,13 +41,10 @@ def test_detail_includes_visits_and_counts(client, db):
     assert NIK not in str(body)
 
 
-def test_reveal_requires_view_id_and_is_audited(client, db):
+def test_full_id_for_any_staff_and_audited(client, db):
     v = visitor_with_nik(db)
-    assert (
-        client.get(f"/api/v1/visitors/{v.id}/id-number", headers=auth_header(make_user(db, "SEKSI_PKL"))).status_code
-        == 403
-    )
-    admin = make_user(db)
+    assert client.get(f"/api/v1/visitors/{v.id}/id-number").status_code == 401
+    admin = make_user(db, "SECURITY")
     r = client.get(f"/api/v1/visitors/{v.id}/id-number", headers=auth_header(admin))
     assert r.json() == {"id_number": NIK}
     assert (

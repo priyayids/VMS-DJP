@@ -257,8 +257,9 @@ def visitor_detail(visitor_id: int, db: Session = Depends(get_db)) -> VisitorDet
 
 @router.get("/{visitor_id}/id-number")
 def reveal_id_number(
-    visitor_id: int, staff: Staff = Depends(require("visitor.view_id")), db: Session = Depends(get_db)
+    visitor_id: int, staff: Staff = Depends(current_staff), db: Session = Depends(get_db)
 ) -> dict[str, str | None]:
+    """Full ID number for any staff (owner's ruling 2026-12-31); every load is logged."""
     v = get_visitor(db, visitor_id)
     record(db, action="VIEW_ID", entity_type="visitor", entity_id=v.id, staff=staff)
     db.commit()

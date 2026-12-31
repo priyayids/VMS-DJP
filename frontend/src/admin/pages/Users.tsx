@@ -17,7 +17,6 @@ export const PERMISSION_LABEL: Record<string, string> = {
   "visit.checkout": "Check-out pengunjung",
   "visit.invite": "Mendaftarkan tamu dari admin",
   "visitor.edit": "Mengubah data pengunjung",
-  "visitor.view_id": "Melihat NIK & kartu identitas (tercatat)",
   "master.manage": "Mengelola master data",
   "user.manage": "Mengelola pengguna",
   "role.manage": "Mengelola role & permission",

@@ -24,12 +24,9 @@ def test_list_visitor_documents(client, db):
     assert "storage_key" not in r.text
 
 
-def test_id_image_requires_view_id_and_is_audited(client, db):
+def test_id_image_for_any_staff_and_audited(client, db):
     d = doc(db, "ID_CARD")
-    assert (
-        client.get(f"/api/v1/documents/{d.id}/file", headers=auth_header(make_user(db, "SEKSI_PKL"))).status_code == 403
-    )
-    admin = make_user(db)
+    admin = make_user(db, "SECURITY")
     r = client.get(f"/api/v1/documents/{d.id}/file", headers=auth_header(admin))
     assert r.status_code == 200 and r.content == b"\xff\xd8 synthetic"
     assert r.headers["cache-control"] == "no-store" and r.headers["content-type"] == "image/jpeg"
@@ -51,8 +48,6 @@ def test_missing_document_404(client, db):
     assert client.get("/api/v1/documents/999999/file", headers=auth_header(make_user(db))).status_code == 404
 
 
-def test_permission_checked_before_file_existence(client, db):
+def test_id_image_needs_login(client, db):
     d = doc(db, "ID_CARD")
-    storage.delete(d.storage_key)
-    r = client.get(f"/api/v1/documents/{d.id}/file", headers=auth_header(make_user(db, "SECURITY")))
-    assert r.status_code == 403  # not 404: an unpermitted user learns nothing about the file
+    assert client.get(f"/api/v1/documents/{d.id}/file").status_code == 401

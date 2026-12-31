@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AlertTriangle, Eye, FileText, Pencil } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, FileText, Pencil } from "lucide-react";
 import * as api from "../../api/admin";
 import { errorMessage } from "../../api/errors";
 import type { VisitorOut } from "../../api/types";
@@ -55,16 +55,16 @@ function VisitorModal({ id, onClose, onEdit }: { id: number; onClose: () => void
   const toast = useToast();
   const { data: v, reload } = useLoad(() => api.visitorDetail(id), [id]);
   const [nik, setNik] = useState<string | null>(null);
+  // Full ID number as soon as the detail opens (owner's ruling); each load is still logged as VIEW_ID.
+  useEffect(() => {
+    if (id == null) return;
+    let alive = true;
+    api.revealIdNumber(id).then((x) => alive && setNik(x.id_number), (e) => alive && toast(errorMessage(e), "err"));
+    return () => { alive = false; };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [visitId, setVisitId] = useState<number | null>(null); // a history row opened on top, as in Persetujuan
   if (!v) return null;
 
-  const reveal = async () => {
-    try {
-      setNik((await api.revealIdNumber(id)).id_number);
-    } catch (e) {
-      toast(errorMessage(e), "err");
-    }
-  };
 
   return (
     <>
@@ -97,7 +97,6 @@ function VisitorModal({ id, onClose, onEdit }: { id: number; onClose: () => void
             <dt>{v.id_type_name}</dt>
             <dd className="a-row tight wrap">
               <code className="a-mono">{nik ?? v.id_number_masked}</code>
-              {can("visitor.view_id") && !nik && <button className="a-link" onClick={reveal} title="Akses tercatat di log"><Eye size={14} /> Tampilkan</button>}
             </dd>
           </div>
           <div><dt>Jumlah kunjungan</dt><dd>{v.visit_count.toLocaleString("id-ID")}</dd></div>
