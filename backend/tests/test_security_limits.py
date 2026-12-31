@@ -20,16 +20,16 @@ def login(client, username, password):  # TestClient's address is always "testcl
     return client.post("/api/v1/auth/login", json={"username": username, "password": password})
 
 
-def test_login_locks_after_five_failures_and_success_resets(client, db):
+def test_login_locks_after_ten_failures_and_success_resets(client, db):
     make_user(db, username="rina")
-    for _ in range(5):
+    for _ in range(10):
         assert login(client, "rina", "wrong-password-x").status_code == 401
     r = login(client, "rina", PW)  # even the right password is refused while locked
     assert r.status_code == 429 and r.json()["detail"] == "too_many_attempts" and int(r.headers["Retry-After"]) > 0
     ratelimit.reset("login:rina:testclient")
     assert login(client, "rina", "wrong-password-x").status_code == 401
     assert login(client, "rina", PW).status_code == 200  # success clears the counter
-    assert ratelimit.count("login:rina:testclient", 900) == 0
+    assert ratelimit.count("login:rina:testclient", 300) == 0
     failed = db.query(AuditEvent).filter_by(action="LOGIN_FAILED").first()
     assert failed is not None and failed.ip == "testclient" and failed.detail == {"username": "rina"}
 

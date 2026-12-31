@@ -57,8 +57,8 @@ def user_out(s: Staff) -> UserOut:
     )
 
 
-LOGIN_WINDOW = 15 * 60
-LOGIN_FAILS_PER_USER = 5  # per username + IP: slows password guessing on one account
+LOGIN_WINDOW = 5 * 60
+LOGIN_FAILS_PER_USER = 10  # per username + IP: slows password guessing on one account
 LOGIN_FAILS_PER_IP = 30  # per IP over all usernames: slows trying one password on many accounts
 
 

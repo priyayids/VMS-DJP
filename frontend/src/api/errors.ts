@@ -29,7 +29,7 @@ const MESSAGES: Record<string, string> = {
   invalid_document: "Foto identitas sudah kedaluwarsa. Silakan pindai ulang.",
   invalid_image: "Gambar tidak dapat dibaca.",
   image_too_large: "Gambar terlalu besar.",
-  too_many_attempts: "Terlalu banyak percobaan masuk yang gagal. Coba lagi dalam 15 menit.",
+  too_many_attempts: "Terlalu banyak percobaan masuk yang gagal. Coba lagi dalam 5 menit.",
   rate_limited: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
   env_controlled: "Pengaturan ini diatur di file .env server, tidak dapat diubah di sini.",
   settings_key_missing: "Kata sandi tidak dapat disimpan: VMS_SETTINGS_KEY belum diatur di .env server.",
