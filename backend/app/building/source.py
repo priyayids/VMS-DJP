@@ -184,8 +184,10 @@ def _sftp(path: str) -> bytes | None:
             allow_agent=False,
             look_for_keys=False,
         )
-        with client.open_sftp() as sftp, sftp.open(posixpath.join(s.building_sftp_dir, path), "rb") as f:
-            return f.read(MAX_IMAGE_BYTES + 1)
+        with client.open_sftp() as sftp:
+            sftp.get_channel().settimeout(10)  # a stalled server must not hang the kiosk request (socket.timeout)
+            with sftp.open(posixpath.join(s.building_sftp_dir, path), "rb") as f:
+                return f.read(MAX_IMAGE_BYTES + 1)
     finally:
         client.close()
 
