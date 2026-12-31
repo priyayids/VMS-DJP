@@ -36,7 +36,8 @@ INSERT INTO sets_visitor_purpose (visitpurposeID, visitpurpose_title, visitpurpo
 
 -- Visits. d = day offset from today; cout NULL = still inside.
 -- As on site: badge "VST-<4 digits>", area = branch_code, floor/instansi as numeric IDs in text, not-out checkout =
--- zero date, flag 0 while inside. mock: flag 1 after checkout (not seen yet).
+-- zero date, flag 0 while inside. mock: flag 1 after checkout (not seen yet). visitor_code is the real 4-digit
+-- zero-padded format ("0001"; one code per visit, n = 1..14 in row order).
 CREATE TEMPORARY TABLE mock (
   n INT AUTO_INCREMENT PRIMARY KEY, badge VARCHAR(20), nik VARCHAR(50), name VARCHAR(200), phone VARCHAR(100),
   company VARCHAR(200), area VARCHAR(10), floor VARCHAR(10), inst VARCHAR(10), purpose VARCHAR(10),
@@ -51,7 +52,7 @@ INSERT INTO mock (badge, nik, name, phone, company, area, floor, inst, purpose, 
 ('VST-0007', 'C1234567',         'John Doe',          '081200000005', 'Example Ltd',         'A-0003', '2', '1', '1', 0, '09:30', NULL),  -- passport, not a NIK
 ('VST-0008', '3171010505940005', 'Rina Wijaya',       '0812-0000-0006','PT Contoh Teknologi','A-0003', '2', '1', '4', 0, '10:00', NULL),  -- phone with dashes
 ('VST-0011', '3171010606950006', 'Hendra Gunawan',    '081200000007', 'PT Jaringan Nusantara','A-0003','2', '1', '3', 0, '10:10', NULL),
--- badge reused today: first holder left, a second person holds it now (must return Joko, not Eko)
+-- badge reused today: first holder left, a second person holds it now (codes 0008 checked out, 0009 Joko)
 ('VST-0003', '3171010707960007', 'Eko Saputra',       '081200000008', 'PT Kurir Cepat',      'A-0003', '1', '2', '4', 0, '07:30', '08:00'),
 ('VST-0003', '3171010808970008', 'Joko Susilo',       '081200000009', 'PT Data Prima',       'A-0003', '2', '1', '3', 0, '08:45', NULL),
 -- checked out today, badge not reassigned: must find nothing
@@ -70,7 +71,7 @@ INSERT INTO sets_transvisitor (
   visitor_remark, visitor_remark_rcp, visitor_date, visitor_imgktp, visitor_imgreal, visitor_checkIn, visitor_checkOut,
   visitor_timing, visitor_input, visitor_flag, visitor_remarksfile, visitor_no_dinas, visitor_no_plat)
 SELECT
-  CONCAT('VIS', LPAD(n, 6, '0')), badge, nik, '', name, 'Jl. Contoh No. 1, Jakarta',
+  LPAD(n, 4, '0'), badge, nik, '', name, 'Jl. Contoh No. 1, Jakarta',
   'Indonesia', phone, company, TIMESTAMP(CURDATE() + INTERVAL d DAY, '23:59:59'), 'Petugas Contoh', '1',
   area, floor, inst, '1', purpose, 'Ruang tujuan',
   'mock', '', CURDATE() + INTERVAL d DAY,

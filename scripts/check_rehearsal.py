@@ -94,25 +94,25 @@ t = call("POST", "/api/v1/kiosk/visits", {**visit, "id_type_id": ktp, "id_number
 desk(t, "Scanned KTP")
 
 # 2. Kartu Visitor: lookups that must find someone, and those that must not (docs/building-db.md)
-for number, name in (("3", "Joko Susilo"), ("0007", "John Doe")):
+for number, name in (("0009", "Joko Susilo"), ("0005", "John Doe")):
     card = call("POST", "/api/v1/kiosk/building-card", {"number": number}, KIOSK)
-    check(card["lobby_name"] == name, f"Badge {number}: the person holding it now")
-for number, why in (("6", "checked out"), ("9", "yesterday"), ("12", "other building")):
+    check(card["lobby_name"] == name, f"Visitor code {number}: the person holding it now")
+for number, why in (("0010", "checked out"), ("0011", "yesterday"), ("0014", "other building")):
     call("POST", "/api/v1/kiosk/building-card", {"number": number}, KIOSK, expect=404)
-    ok(f"Badge {number}: not found ({why})")
+    ok(f"Visitor code {number}: not found ({why})")
 card = call("POST", "/api/v1/kiosk/building-card", {"number": "1"}, KIOSK)
-check(card["lobby_name"] == "Budi Santoso", "Badge 1: found")
+check(card["lobby_name"] == "Budi Santoso", "Visitor code 1: found")
 if card["returning"] and card["returning"]["has_id_card"]:
-    ok("Badge 1: known from an earlier run, our own photos are used")
+    ok("Visitor code 1: known from an earlier run, our own photos are used")
 elif IMAGES:
-    check(card["document_token"] and card["face_photo"], "Badge 1: ID card and face photo fetched from their server")
+    check(card["document_token"] and card["face_photo"], "Visitor code 1: ID card and face photo fetched from their server")
 if card["document_token"] or card["returning"]:
     t = call("POST", "/api/v1/kiosk/visits", {**visit, "id_type_id": card["id_type_id"], "id_number": card["id_number"],
              "name": card["name"], "phone": "081200000001", "company": card["company"], "entry_mode": "BUILDING",
              "document_token": card["document_token"]}, KIOSK)["ticket_code"]  # fmt: skip
     desk(t, "Kartu Visitor")
-    known = call("POST", "/api/v1/kiosk/building-card", {"number": "1"}, KIOSK)
-    check(known["returning"] and not known["document_token"], "Badge 1 again: our data wins, no second download")
+    known = call("POST", "/api/v1/kiosk/building-card", {"number": "0001"}, KIOSK)
+    check(known["returning"] and not known["document_token"], "Visitor code 0001 again: our data wins, no second download")
 
 # 3. What the desk opens afterwards
 xlsx = call("GET", f"/api/v1/reports/visits.xlsx?from={TODAY}&to={TODAY}", headers=STAFF)

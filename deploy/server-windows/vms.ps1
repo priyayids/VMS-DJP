@@ -21,7 +21,7 @@
   errors     Follow only API errors (server errors and failed requests with status 5xx).
   save-logs  Save the last hours of all logs to logs\export\ for a ticket: .\vms.ps1 save-logs 24
   building-setup  Set the Kartu Visitor connection in .env (then the admin page is read only), restart, test.
-  check-building  Test that connection, list the values it sees (areas, instansi, badge numbers) and save their
+  check-building  Test that connection, list the values it sees (areas, instansi, visitor codes) and save their
              table layout to reports\.
   backup     Back up the database, media files and the local CA now.
              With -IfDue (used by the nightly task): the month's first is a monthly backup, then one daily per day.
@@ -945,7 +945,7 @@ function Set-Building {
         Ask-EnvValues @(
             @('VMS_BUILDING_AREA_ID', 'Area id of the DJP section (visitor_areaID; empty = no filter)'),
             @('VMS_BUILDING_INSTANSI_ID', 'Instansi id of DJP (visitor_instancID; empty = no filter)'),
-            @('VMS_BUILDING_BADGE_PREFIX', 'Badge prefix before the number, e.g. VST-'))
+            @('VMS_BUILDING_BADGE_PREFIX', 'Prefix shown before the typed digits on the kiosk (display only), e.g. VST-'))
         Set-BuildingImages
     }
     Set-BuildingFirewall $dbHost $port

@@ -159,9 +159,12 @@ def test_search_finds_what_the_sentence_shows(client, db):
            detail={"ticket_code": visit.ticket_code})  # fmt: skip
     record(db, action="KIOSK_BUILDING_LOOKUP", entity_type="building_badge", entity_id=None, staff=staff,
            detail={"badge": "T-11", "found": False})  # fmt: skip
+    record(db, action="KIOSK_BUILDING_LOOKUP", entity_type="building_badge", entity_id=None, staff=staff,
+           detail={"code": "0072", "found": False})  # fmt: skip
     db.flush()
     h = auth_header(admin)
-    for q, action in ((name.split()[0], "APPROVE"), (visit.ticket_code, "APPROVE"), ("T-11", "KIOSK_BUILDING_LOOKUP")):
+    for q, action in ((name.split()[0], "APPROVE"), (visit.ticket_code, "APPROVE"), ("T-11", "KIOSK_BUILDING_LOOKUP"),
+                      ("0072", "KIOSK_BUILDING_LOOKUP")):  # fmt: skip
         found = {e["action"] for e in client.get("/api/v1/audit", params={"q": q}, headers=h).json()["items"]}
         assert action in found, q
 
@@ -175,6 +178,9 @@ def test_sentences_keep_staff_names_and_say_what_was_filtered():
     assert describe("APPROVE", "visit_request", 1, "BUDI SANTOSO", {}, None) == "Menyetujui kunjungan Budi Santoso"
     assert describe("KIOSK_BUILDING_LOOKUP", "building_badge", None, None, {"badge": "T-9", "found": False}, None) == (
         "Kiosk mencari Kartu Visitor T-9 di data gedung: tidak ditemukan"
+    )  # legacy detail key
+    assert describe("KIOSK_BUILDING_LOOKUP", "building_badge", None, None, {"code": "0007", "found": True}, None) == (
+        "Kiosk mencari Kartu Visitor 0007 di data gedung"
     )
     text = describe("EXPORT", "audit", None, None, {"action": "LOGIN_FAILED", "rows": 2}, None)
     assert "aktivitas Login gagal" in text and text.endswith(": 2 baris")

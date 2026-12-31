@@ -36,7 +36,7 @@ export interface BuildingCard {
   face_photo: string | null; // data URL of their webcam photo (a visitor new to us)
   returning: OcrResult["returning"]; // known to us by that ID number: our data wins
 }
-/** Kartu Visitor: today's open visit on this badge number in the building-floor VMS (404 badge_not_found). */
+/** Kartu Visitor: today's open visit on this visitor code in the building-floor VMS (404 badge_not_found). */
 export const buildingCard = (number: string) => request<BuildingCard>("POST", "/kiosk/building-card", { number }, "kiosk");
 
 export interface RegisterBody {

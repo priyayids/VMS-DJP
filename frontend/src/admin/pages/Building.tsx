@@ -142,7 +142,7 @@ function BuildingForm({ initial, onSaved }: { initial: BuildingSettings; onSaved
 
       <Card title="Pencarian kartu">
         <div className="a-grid2">
-          {text("badge_prefix", "Awalan nomor kartu", "Pengunjung hanya mengetik angkanya, mis. 16 untuk VST-0016.", "VST-")}
+          {text("badge_prefix", "Awalan nomor kartu", "Hanya tampilan di kiosk. Pengunjung mengetik kode 4 digit, mis. 16 untuk kode 0016.", "VST-")}
           {text("area_code", "Kode area seksi DJP", "visitor_areaID. Kosong = tidak disaring. Tes koneksi menampilkan kode yang ada hari ini.")}
           {text("instansi_code", "Kode instansi DJP", "visitor_instancID. Kosong = tidak disaring.")}
         </div>

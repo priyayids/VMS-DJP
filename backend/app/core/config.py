@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     building_db_url: str | None = None
     building_area_id: str | None = None  # sets_transvisitor.visitor_areaID of the DJP section; unset: not filtered
     building_instansi_id: str | None = None  # visitor_instancID of DJP; unset: not filtered
-    building_badge_prefix: str = "VST-"  # printed before the zero-padded number ("VST-0016"); the visitor types "16"
+    building_badge_prefix: str = "VST-"  # shown before the typed digits ("VST-"); display only, not used in the lookup
     # How their stored image values (e.g. dir_uploads/visitor/area_3/webcam/<NAME>-<hex>.png) become files;
     # `vms-admin check-building` tries every mode. http: MEDIA_URL + path. file: MEDIA_DIR + path (a read-only
     # share). inline: the column holds the image itself (base64 or a data: URL). sftp: SFTP_* login, SFTP_DIR on

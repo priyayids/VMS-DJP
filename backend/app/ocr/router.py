@@ -221,7 +221,7 @@ def _pending(
 
 
 class BuildingCardIn(BaseModel):
-    number: str = Field(pattern=r"^[0-9]{1,6}$")  # the digits after the badge prefix ("VST-"), leading zeros optional
+    number: str = Field(pattern=r"^[0-9]{1,4}$")  # visitor code ("0072"), 1-4 digits, leading zeros optional
 
 
 class BuildingCardOut(BaseModel):
@@ -258,25 +258,25 @@ def _guess_id_type(db: Session, number: str) -> str | None:
 def kiosk_building_card(
     body: BuildingCardIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = Depends(get_db)
 ) -> BuildingCardOut:
-    """Kartu Visitor: the visitor typed the number of the badge the building lobby gave them today. Looks up their
+    """Kartu Visitor: the visitor typed the visitor code the building lobby gave them today. Looks up their
     open visit in the building-floor VMS (read only), then our own data by the ID number found there."""
     if not building.enabled():
         raise HTTPException(404, "building_disabled")
-    # Badge numbers are small and sequential: cap the tries per kiosk, hits and misses alike, per minute and per day.
+    # Visitor codes are small and sequential: cap the tries per kiosk, hits and misses alike, per minute and per day.
     ratelimit.hit(f"badge:device:{kiosk.id}", LOOKUPS_PER_MINUTE, 60)
     ratelimit.hit(f"badge-day:device:{kiosk.id}", BADGE_LOOKUPS_PER_DAY, 86_400)
-    badge = f"{building.settings().building_badge_prefix}{body.number}"
+    visitor_code = body.number.zfill(4)
     try:
-        found = building.active_visit(body.number, clock.today())
+        found = building.active_visit(visitor_code, clock.today())
     except SQLAlchemyError:
         log.exception("building-floor VMS database unreachable")
         raise HTTPException(503, "building_unavailable") from None
     number = re.sub(r"[^A-Z0-9-]", "", (found.id_number if found else "").upper())
     code = _guess_id_type(db, number) if number else None
     if found is None or code is None:
-        # Misses are logged too: a run of them from one kiosk is someone trying badge numbers.
+        # Misses are logged too: a run of them from one kiosk is someone trying visitor codes.
         record(db, action="KIOSK_BUILDING_LOOKUP", entity_type="building_badge", entity_id=None, kiosk=kiosk,
-               detail={"badge": badge, "found": False})  # fmt: skip
+               detail={"code": visitor_code, "found": False})  # fmt: skip
         db.commit()
         raise HTTPException(404, "badge_not_found")
     type_id = id_type_id(db, code)
@@ -290,7 +290,7 @@ def kiosk_building_card(
         entity_type="building_badge",
         entity_id=None,
         kiosk=kiosk,
-        detail={"badge": badge, "found": True, "known": returning is not None},
+        detail={"code": visitor_code, "found": True, "known": returning is not None},
     )
     token = face = None
     if not (returning and returning.has_id_card):

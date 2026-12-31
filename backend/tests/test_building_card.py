@@ -54,14 +54,20 @@ mock_db = pytest.mark.skipif(not _mock_reachable(), reason="mock building DB not
 @pytest.mark.parametrize(
     ("number", "name"),
     [
-        ("1", "Budi Santoso"),  # same badge yesterday and in another section: only today's, in ours
-        ("0001", "Budi Santoso"),  # badges are zero-padded (VST-0001): typed with or without the zeros
-        ("11", "Hendra Gunawan"),
-        ("111", None),  # not VST-0011 by a prefix match
-        ("3", "Joko Susilo"),  # reused today: the holder now, not the one who left
-        ("6", None),  # checked out
-        ("9", None),  # yesterday, never checked out
-        ("12", None),  # another building section only
+        ("0001", "Budi Santoso"),  # same code in another section yesterday: only today's, in ours
+        ("1", "Budi Santoso"),  # codes are 4 digits zero-padded: typed with or without the zeros
+        ("0007", "Hendra Gunawan"),
+        ("7", "Hendra Gunawan"),
+        ("0008", None),  # reused badge: Eko's visit checked out
+        ("0009", "Joko Susilo"),  # reused badge: Joko holds it now
+        ("0010", None),  # checked out
+        ("0011", None),  # yesterday, never checked out
+        ("0013", None),  # another building section only
+        ("0014", None),  # another building section only
+        ("9999", None),  # no such visit
+        ("VST-0001", None),  # visitor_numbadge is not the lookup key
+        ("00011", None),  # exact match: not 0001 by a prefix match
+        ("111", None),  # not 0111 or 0011 by a padded/prefix match
     ],
 )
 def test_active_visit_filters(configured, number, name):
@@ -93,9 +99,9 @@ def test_the_card_found_is_fetchable(configured, monkeypatch):
 
 @mock_db
 def test_instansi_filter(configured, monkeypatch):
-    monkeypatch.setattr(configured, "building_instansi_id", "2")  # Dewi (VST-0005) visits 2, Budi does not
+    monkeypatch.setattr(configured, "building_instansi_id", "2")  # Dewi (code 0004) visits 2, Budi (0001) does not
     assert building.active_visit("1", clock.today()) is None
-    found = building.active_visit("5", clock.today())
+    found = building.active_visit("4", clock.today())
     assert found is not None and found.name == "Dewi Lestari"
 
 
@@ -145,9 +151,27 @@ def test_unknown_badge(client, kiosk, monkeypatch):
     assert r.status_code == 404 and r.json()["detail"] == "badge_not_found"
 
 
-@pytest.mark.parametrize("number", ["VST-11", "", "1234567", "1 1"])
-def test_only_digits_are_accepted(client, kiosk, number):
+@pytest.mark.parametrize("number", ["VST-11", "", "12345", "1 1", "007a"])
+def test_only_1_to_4_digits_are_accepted(client, kiosk, number):
     assert client.post("/api/v1/kiosk/building-card", json={"number": number}, headers=kiosk[1]).status_code == 422
+
+
+def test_lookup_passes_the_4_digit_zero_padded_code(client, kiosk, monkeypatch):
+    seen: list[str] = []
+
+    def spy(number, today):
+        seen.append(number)
+        return visit_of()
+
+    stub(monkeypatch, None)  # fetch_image stub; active_visit is replaced below
+    monkeypatch.setattr(building, "active_visit", spy)
+    r = client.post("/api/v1/kiosk/building-card", json={"number": "72"}, headers=kiosk[1])
+    assert r.status_code == 200 and seen == ["0072"]
+
+
+def test_kiosk_options_keep_the_display_prefix(client, kiosk, configured):
+    options = client.get("/api/v1/kiosk/options", headers=kiosk[1]).json()
+    assert options["building_badge_prefix"] == "VST-"
 
 
 def _card_file() -> str:
@@ -238,7 +262,7 @@ def test_misses_are_logged_and_the_lobby_name_is_what_is_confirmed(client, db, k
     stub(monkeypatch, None)
     client.post("/api/v1/kiosk/building-card", json={"number": "99"}, headers=kiosk[1])
     miss = db.query(AuditEvent).filter_by(action="KIOSK_BUILDING_LOOKUP").one()
-    assert miss.detail == {"badge": "VST-99", "found": False}
+    assert miss.detail == {"code": "0099", "found": False}  # zero-padded to the 4-digit visitor_code
     make_visitor(db, id_number=NIK, name="NAMA KAMI")
     stub(monkeypatch, visit_of(), _png())
     card = client.post("/api/v1/kiosk/building-card", json={"number": "1"}, headers=kiosk[1]).json()
@@ -341,7 +365,7 @@ def test_check_building_without_url(monkeypatch):
 def test_check_building_reports_values_and_rights(configured, monkeypatch):
     steps = {what: (passed, detail) for passed, what, detail in building.diagnose(clock.today())}
     assert steps["Login"][0] and steps["Account rights"] == (True, "SELECT only")
-    assert "area A-0003 / instansi 1" in steps["Visits today"][1] and "VST-0001" in steps["Badge numbers today"][1]
+    assert "area A-0003 / instansi 1" in steps["Visits today"][1] and "0001" in steps["Visitor codes today"][1]
     assert "Budi" not in str(steps)  # codes and counts only, never a visitor's name
     monkeypatch.setattr(configured, "building_db_url", MOCK.format(user="root:root"))
     building._engine_for.cache_clear()
@@ -353,5 +377,5 @@ def test_check_building_reports_values_and_rights(configured, monkeypatch):
 def test_table_layout_lists_columns_without_rows(configured):
     layout = building.table_layout()
     cols = {(t, c) for t, c, *_ in layout}
-    assert ("sets_transvisitor", "visitor_numbadge") in cols and ("sets_transvisitor", "visitor_imgreal") in cols
+    assert ("sets_transvisitor", "visitor_code") in cols and ("sets_transvisitor", "visitor_imgreal") in cols
     assert "Budi" not in str(layout)  # names of tables and columns only, never a row

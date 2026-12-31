@@ -148,10 +148,11 @@ def describe(
         case "KIOSK_RETURNING_LOOKUP visitor":
             return f"Kiosk mengenali {who} sebagai pengunjung lama dan mengisi datanya otomatis"
         case "KIOSK_BUILDING_LOOKUP building_badge":
+            badge = d.get("code") if "code" in d else d.get("badge")  # badge: rows from before the visitor_code change
             if d.get("found") is False:
-                return f"Kiosk mencari Kartu Visitor {_str(d.get('badge'))} di data gedung: tidak ditemukan"
+                return f"Kiosk mencari Kartu Visitor {_str(badge)} di data gedung: tidak ditemukan"
             known = " (pengunjung lama)" if d.get("known") else ""
-            return f"Kiosk mencari Kartu Visitor {_str(d.get('badge'))} di data gedung{known}"
+            return f"Kiosk mencari Kartu Visitor {_str(badge)} di data gedung{known}"
         case "CREATE master":
             return f'Menambah {master} "{_str(d.get("name"))}"'
         case "UPDATE master":

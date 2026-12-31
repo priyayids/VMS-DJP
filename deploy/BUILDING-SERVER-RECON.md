@@ -16,7 +16,7 @@ unless marked otherwise. `A=/mnt/8227c8f0-0d7f-47de-a0b7-1f2586d2ef02/vms_kpdjp`
 | Their app | PHP/CodeIgniter in Docker `vms_kpdjp`, HTTPS 443 only; `$A` is its `/var/www/html` | known |
 | Area | `visitor_areaID = 'A-0003'` (GEDUNG Bhakti), confirmed with the user | done |
 | Instansi | units 58-74 (TIK, DIP, Lobby...), all DJP | leave empty |
-| Badge | `VST-0016`; our lookup ignores leading zeros; kiosk hint and tile updated | done |
+| Visitor code | 4 digits zero-padded (`0016`); badge prefix `VST-` is display only; exact match on `visitor_code` | done |
 | Checkout | zero date and `visitor_flag = 0` while inside | matches our query |
 | Face image | `visitor_imgreal = dir_uploads/visitor/area_3/webcam/<NAME>-<hex>.png` (spaces, apostrophes) | code handles it |
 | Card image | `visitor_imgktp` = file name only (`-47FLxwMXRJ.jpg`), file in `area_3/card/` | code adds the folder |
@@ -91,7 +91,7 @@ Windows and this script does not apply.
 | DB server time zone | `NOW()`, `@@system_time_zone` | must be WIB: we compare `visitor_date` with our "today" |
 | Area ID of the DJP section | `sets_branch` + visits per area | `VMS_BUILDING_AREA_ID` |
 | Instansi ID of DJP | `sets_instansi` + visits per instansi | `VMS_BUILDING_INSTANSI_ID` |
-| Badge format (`T-11`? `T-011`?) | `visitor_numbadge` list | `VMS_BUILDING_BADGE_PREFIX` |
+| Visitor code format (`0072`? 4-digit zero-padded) | `visitor_code` list (`check-building`) | lookup exact match; `VMS_BUILDING_BADGE_PREFIX` is display only |
 | What "not checked out" looks like | `checkout_state` | our lookup assumes `zero date`; anything else = code change |
 | Column names and types | `information_schema.COLUMNS` | checked against our query (`app/building/source.py`) |
 | Image values: path or base64 | `imgreal` / `imgktp` | `VMS_BUILDING_MEDIA_MODE` |

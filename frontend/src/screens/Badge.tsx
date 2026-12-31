@@ -112,7 +112,7 @@ export function Badge() {
               autoFocus
               aria-label={`${t("badge.number")} ${prefix}`}
               onChange={(e) => {
-                setNumber(e.target.value.replace(/\D/g, "").slice(0, 6));
+                setNumber(e.target.value.replace(/\D/g, "").slice(0, 4));
                 setError("");
               }}
               onKeyDown={(e) => e.key === "Enter" && find()}

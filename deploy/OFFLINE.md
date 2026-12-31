@@ -58,12 +58,12 @@ layout (column names, no data) to `reports\building-layout-<date>.tsv`: bring th
 
 ```
       Database: mysql+pymysql://vms_ro@10.254.10.30:3306/vms_kpdjpnew
-      Filters: area=(none) instansi=(none) badge prefix='VST-'
+      Filters: area=(none) instansi=(none) card prefix='VST-'
 OK    Network: port reachable
 OK    Login: connected, session is READ ONLY
 OK    Account rights: SELECT only
 OK    Visits today: area A-0003 / instansi 61: 8, area A-0003 / instansi 64: 3, area A-0001 / instansi 3: 2
-      Badge numbers today: VST-0007, VST-0008, VST-0009, VST-0010, VST-0011
+      Visitor codes today: 0001, 0002, 0003, 0004, 0005
       visitor_checkOut values: 0000-00-00 00:00:00 (10), 2026-12-11 08:00:00 (1)
 OK    Images: sftp: works: sftp://vms_ro@10.254.10.30:8022/mnt/.../vms_kpdjp/dir_uploads/visitor/area_3/webcam/...
 ```
@@ -71,8 +71,8 @@ The site's values (survey 2026-12-11) are already the defaults: press Enter, and
 host turns Kartu Visitor off. How to read the test and tune the values:
 1. Run it first with area and instansi **empty**: *Visits today* lists every area/instansi pair in use. Ask the
    building which area is the DJP section and which instansi is DJP, then set them with `building-setup`.
-2. *Badge numbers today* shows the real badge format: set the prefix (`VST-`) to what comes before the number.
-   Leading zeros do not matter: `VST-0016` is found when the visitor types `16`.
+2. *Visitor codes today* shows the real 4-digit codes (`0016`). The prefix (`VST-`) is only the text shown on the
+   kiosk before the typed digits. Leading zeros do not matter: `0016` is found when the visitor types `16`.
 3. *visitor_checkOut values*: the most common value for people still inside must be `0000-00-00 00:00:00`. If it is
    something else (empty, `NULL`), tell the developers: the lookup's "not checked out" rule must change.
 4. *Images*: every method that has its values is tried; set the one marked `works` as the method in use. If none

@@ -75,7 +75,7 @@ menu item is also a command, run from an administrator PowerShell in the program
 | `.\vms.ps1 preflight` | Check the server before an install (files, disk, memory, ports, time zone); changes nothing. `install` runs it first |
 | `.\vms.ps1 support` | One zip in `logs\` to take home after a problem: logs, Windows events, settings with passwords masked |
 | `.\vms.ps1 building-setup` | Kartu Visitor: set the building database connection in `.env`, open those ports outgoing in the Windows firewall, restart, test. The site's values are filled in: only the two passwords are typed (`deploy/OFFLINE.md` §5) |
-| `.\vms.ps1 check-building` | Kartu Visitor: test the connection, list the area/instansi codes and badge numbers seen today, and save their table layout to `reports\building-layout-<date>.tsv` |
+| `.\vms.ps1 check-building` | Kartu Visitor: test the connection, list the area/instansi codes and visitor codes seen today, and save their table layout to `reports\building-layout-<date>.tsv` |
 | `.\vms.ps1 backup` | Full backup now, separate from the nightly schedule: `<VMS_BACKUP_DIR>\<date>_<time>_manual\` |
 | `.\vms.ps1 restore <backup folder>` | Restore a backup |
 | `.\vms.ps1 report [2026-11]` | Monthly maintenance report (PM/CM) to `reports\`; see `docs/operations.md` |

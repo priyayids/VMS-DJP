@@ -20,14 +20,13 @@ from sqlalchemy.engine import make_url
 
 from app.building.config import settings
 
-# Badges are handed back and reused: only today's visit that has not checked out belongs to the visitor at the kiosk.
-# "Not checked out" = the zero date (NOT NULL column), seen on site 2026-12-11. Badges are zero-padded ("VST-0016")
-# but the visitor types "16": the number after the prefix is compared without its leading zeros.
+# Only today's visit that has not checked out belongs to the visitor at the kiosk.
+# "Not checked out" = the zero date (NOT NULL column), seen on site 2026-12-11. A visitor code is 4 digits,
+# zero-padded ("0072"): the visitor's digits are padded to 4 and compared exactly against visitor_code.
 _ACTIVE_VISIT = """
 SELECT visitor_identitynumber, visitor_fullname, visitor_phone, visitor_company, visitor_imgktp, visitor_imgreal
 FROM sets_transvisitor
-WHERE LEFT(visitor_numbadge, :plen) = :prefix
-AND TRIM(LEADING '0' FROM SUBSTRING(visitor_numbadge, :plen + 1)) = :digits
+WHERE visitor_code = :code
 AND visitor_date = :today AND visitor_checkOut = '0000-00-00 00:00:00'
 {filters}
 ORDER BY visitorID DESC LIMIT 1
@@ -67,11 +66,11 @@ def _engine_for(url: str) -> Engine:
 
 
 def active_visit(number: str, today: date) -> BuildingVisit | None:
-    """Today's open visit on badge <prefix><number> in the DJP section; None when there is none."""
+    """Today's open visit with visitor code <number> (1-4 digits, padded to 4) in the DJP section; None when there is
+    none."""
     s = settings()
-    prefix = s.building_badge_prefix
-    params: dict[str, str | int | date] = {"prefix": prefix, "plen": len(prefix), "digits": number.lstrip("0"),
-                                           "today": today}  # fmt: skip
+    code = number.strip().zfill(4)
+    params: dict[str, str | date] = {"code": code, "today": today}
     filters = ""
     if s.building_area_id:
         filters += " AND visitor_areaID = :area"
@@ -223,13 +222,13 @@ def sftp_host_key() -> str | None:
 
 
 # Connection test for setup (`vms-admin check-building`): read only like the rest, and it shows only codes, counts and
-# badge numbers, never a visitor's name or ID number. The values it lists are what the VMS_BUILDING_* settings need.
+# visitor codes, never a visitor's name or ID number. The values it lists are what the VMS_BUILDING_* settings need.
 _DIAGNOSTICS = {
     "grants": "SHOW GRANTS FOR CURRENT_USER()",
     "today": "SELECT visitor_areaID, visitor_instancID, COUNT(*) FROM sets_transvisitor WHERE visitor_date = :today "
     "GROUP BY visitor_areaID, visitor_instancID ORDER BY COUNT(*) DESC LIMIT 10",
-    "badges": "SELECT DISTINCT visitor_numbadge FROM sets_transvisitor WHERE visitor_date = :today "
-    "ORDER BY visitor_numbadge LIMIT 8",
+    "codes": "SELECT DISTINCT visitor_code FROM sets_transvisitor WHERE visitor_date = :today "
+    "ORDER BY visitor_code LIMIT 8",
     "checkout": "SELECT CAST(visitor_checkOut AS CHAR), COUNT(*) FROM sets_transvisitor WHERE visitor_date = :today "
     "GROUP BY visitor_checkOut ORDER BY COUNT(*) DESC LIMIT 3",
     "image": "SELECT visitor_imgreal FROM sets_transvisitor WHERE visitor_date = :today AND visitor_imgreal <> '' "
@@ -259,7 +258,7 @@ def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
     steps: list[tuple[bool | None, str, str]] = [
         (None, "Database", f"{url.drivername}://{url.username}@{url.host}:{url.port or 3306}/{url.database}"),
         (None, "Filters", f"area={s.building_area_id or '(none)'} instansi={s.building_instansi_id or '(none)'} "
-         f"badge prefix={s.building_badge_prefix!r}"),
+         f"card prefix={s.building_badge_prefix!r}"),
     ]  # fmt: skip
     try:
         socket.create_connection((url.host or "", url.port or 3306), timeout=3).close()
@@ -279,8 +278,8 @@ def diagnose(today: date) -> list[tuple[bool | None, str, str]]:
             rows = c.execute(text(_DIAGNOSTICS["today"]), {"today": today}).all()
             steps.append((bool(rows), "Visits today", ", ".join(f"area {a} / instansi {i}: {n}" for a, i, n in rows)
                           or "none yet today (check again during office hours)"))  # fmt: skip
-            badges = [str(r[0]) for r in c.execute(text(_DIAGNOSTICS["badges"]), {"today": today})]
-            steps.append((None, "Badge numbers today", ", ".join(badges) or "-"))
+            codes = [str(r[0]) for r in c.execute(text(_DIAGNOSTICS["codes"]), {"today": today})]
+            steps.append((None, "Visitor codes today", ", ".join(codes) or "-"))
             marks = c.execute(text(_DIAGNOSTICS["checkout"]), {"today": today}).all()
             steps.append((None, "visitor_checkOut values", ", ".join(f"{v} ({n})" for v, n in marks) or "-"))
             image = c.execute(text(_DIAGNOSTICS["image"]), {"today": today}).scalar()

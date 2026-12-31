@@ -27,7 +27,7 @@ class KioskOptions(BaseModel):
     device_types: list[MasterOut]
     device_brands: list[MasterOut]
     seksi_pkl: list[Person]  # Master Data "Seksi PERKASA" (seksi_staff); the id is sent back as seksi_staff_id
-    building_badge_prefix: str | None  # "Kartu Visitor" is offered (shown before the typed number); None: not set up
+    building_badge_prefix: str | None  # "Kartu Visitor" is offered (shown before the typed digits); None: not set up
 
 
 @router.get("/options")
