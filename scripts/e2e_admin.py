@@ -567,6 +567,10 @@ def invite_flow(page: Page) -> None:
     d.get_by_role("button", name="OK").click()
     expect(page.get_by_label("Nama lengkap")).to_have_value("")
     step(f"permission-gated menu; form with uploaded files, device and pendamping → ticket {ticket}, form cleared")
+    page.get_by_label("Nomor identitas").fill("3175011508850004")
+    expect(page.get_by_label("Nama lengkap")).to_have_value("Lina Undangan")
+    expect(page.locator(".a-upload img")).to_have_count(2)  # stored ID card and face photo, no upload
+    step("returning guest: details, ID card and face photo filled in from the last visit")
     nav(page, "Persetujuan")
     page.locator("tr", has_text=ticket).click()
     expect(dialog(page)).to_contain_text("Didaftarkan oleh Admin E2E")
