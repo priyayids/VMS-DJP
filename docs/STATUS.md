@@ -172,16 +172,18 @@ badge-number guessing left as is (rate limits and the lookup log stay).
 - Hostname: new installs default `VMS_SITE_ADDRESS` to `vms-djp, <ip>`; kiosks run
   `deploy/kiosk-windows/set-hostname.ps1 -ServerIp <ip>` (README there).
 
-Next deploy must also (the visitor-code update bundle replaces only `backend\` and `web\`):
-- Copy the new `vms.ps1` and re-register the API service (the `--loop` argument), register the watchdog task
-  (`Register-WatchdogTask`), so backups use the new rule. Not run on Windows yet: test on the rehearsal VM first.
-- Before updating: confirm the site's Kartu Visitor connection is in `.env` (migration 0019 refuses otherwise).
+Next deploy: `deploy/update-2026-12-31/` (on the USB disk, steps in its DEPLOY-PLAN.txt). It replaces backend,
+web and `vms.ps1`, adds `--loop` to the API service, registers the watchdog task (`vms.ps1 watchdog-task`), copies a
+Kartu Visitor connection saved on the old admin page into `.env`, migrates 0017 to 0019, rolls back by itself on
+failure. Rehearsed on the Server 2022 VM 2026-12-31 (connection already in `.env`; the copy from the page and the
+downgrade tested on Linux against the staging-era code). Not tested: the double-click launchers, a forced rollback
+on Windows. `change-ip.ps1` moves the server to a new IP (`.env` + web service XML) and lists the outside steps (DNS
+or kiosk hosts, building server `/etc/hosts` for the MariaDB reverse-DNS stall). Also:
 - Admin: put "Lantai 2- DC DJP" first in Master Data → Lantai, so it is the kiosk default.
-- Add `vms-djp` to `VMS_SITE_ADDRESS`, restart, run `set-hostname.ps1` on each kiosk.
+- To use the name `vms-djp`: `change-ip.ps1` with the current IP adds it; then a DNS record, or `set-hostname.ps1`
+  per kiosk (that script failed to parse until eaa5c77).
 - Windows kiosk Paint on every scan: still open. Find the source on site (Scanner properties > Events, Plustek button
   utility) and set "Take no action"; only if impossible, have the agent close it.
-- User guide: validation appendix (ID lengths), Batal, floor select, card photo step, full ID in admin, 8 h session /
-  10 tries lockout, no Kartu Visitor page. Screenshots need a re-shoot.
 - Left as is (owner's ruling): the raw "Terjadi kesalahan (invalid_number)." text in admin forms, and required-field
   messages that follow the browser language.
 
