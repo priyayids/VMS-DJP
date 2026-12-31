@@ -23,7 +23,7 @@ export function CardCamera({ onCapture, busy }: { onCapture: (jpegBase64: string
         if (!alive) return s.getTracks().forEach((tr) => tr.stop());
         stream.current = s;
         if (video.current) video.current.srcObject = s;
-        setCam("live");
+        // "live" only once the first frame plays (onPlaying): an earlier capture would send an empty image
         setIds(await cameraIds());
       })
       .catch(() => alive && setCam("unavailable"));
@@ -53,7 +53,7 @@ export function CardCamera({ onCapture, busy }: { onCapture: (jpegBase64: string
   return (
     <div className="photo-stage">
       <div className="viewfinder card-cam">
-        <video ref={video} autoPlay playsInline muted />
+        <video ref={video} autoPlay playsInline muted onPlaying={() => setCam("live")} />
         <div className="card-frame" />
       </div>
       <div className="cam-actions">
