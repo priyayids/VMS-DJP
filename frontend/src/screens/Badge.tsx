@@ -59,6 +59,7 @@ export function Badge() {
       photo: ret?.face_photo ?? card.face_photo,
       returning: ret,
       documentToken: card.document_token,
+      cardPhoto: card.card_photo,
       entryMode: "BUILDING",
       ocrConfidence: {},
       ocrWarnings: [],

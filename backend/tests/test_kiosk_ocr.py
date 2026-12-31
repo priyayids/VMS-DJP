@@ -62,6 +62,7 @@ def test_ocr_returns_fields_and_token(client, db, kiosk, fake_ocr, media):
     body = r.json()
     assert body["fields"]["id_number"] == NIK and body["fields"]["name"] == "BUDI CONTOH"
     assert body["returning"] is None and body["warnings"] == []
+    assert body["card_photo"].startswith("data:image/jpeg;base64,")
     pending = db.query(PendingDocument).filter_by(token=body["document_token"]).one()
     assert (pending.source, pending.id_type_id) == ("SCANNER", type_id("KTP"))
     assert body["template"] == pending.ocr["template"] == "KTP-el"  # which card format was read stays with the image

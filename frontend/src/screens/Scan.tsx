@@ -42,6 +42,7 @@ export function Scan() {
         name: r.fields.name ?? "",
         idNumber: r.fields.id_number ?? "",
         documentToken: r.document_token,
+        cardPhoto: r.card_photo,
         entryMode: mode,
         ocrConfidence: r.confidence,
         ocrWarnings: r.warnings,
@@ -155,7 +156,7 @@ export function Scan() {
       const r = await readCard({ id_type_id: typeId(draft.idType!), source: "CAMERA", images: [b64], ocr: false });
       if (!alive.current) return; // reset meanwhile: this token must not leak into the next visitor's session
       // the number step already looked the visitor up: keep what it found
-      update({ documentToken: r.document_token, entryMode: building ? "BUILDING" : "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
+      update({ documentToken: r.document_token, cardPhoto: r.card_photo, entryMode: building ? "BUILDING" : "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
       setOcrFilled(false);
       go("personal");
     } catch {
@@ -187,7 +188,7 @@ export function Scan() {
       });
       setReturningName(ret ? firstName(ret.name) : null);
       if (ret?.has_id_card) {
-        update({ documentToken: null, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
+        update({ documentToken: null, cardPhoto: null, entryMode: "MANUAL", ocrConfidence: {}, ocrWarnings: [] });
         setOcrFilled(false);
         go("personal");
       } else setNumberDone(true);

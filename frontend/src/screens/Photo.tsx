@@ -4,6 +4,9 @@ import { useT } from "../i18n";
 import { cameraIds, nextCamera, openCamera } from "../camera";
 import { useFlow } from "../flow";
 import { NavFooter, Shell } from "../ui";
+import { readCard } from "../api/kiosk";
+import { useOptions } from "../kioskData";
+import { CardCamera } from "./CardCamera";
 
 type CamState = "starting" | "live" | "unavailable";
 
@@ -15,6 +18,28 @@ export function Photo() {
   const [cam, setCam] = useState<CamState>("starting");
   const [count, setCount] = useState(0);
   const [tried, setTried] = useState(false);
+  const { id_types } = useOptions();
+  // The ID card behind this visit: just captured, or the one on file for a returning visitor (kept unless retaken).
+  const cardShown = draft.cardPhoto ?? (draft.documentToken ? null : draft.returning?.id_card_photo ?? null);
+  const [cardCam, setCardCam] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardErr, setCardErr] = useState(false);
+  const recapture = async (b64: string) => {
+    setCardBusy(true);
+    setCardErr(false);
+    try {
+      const typeId = id_types.find((x) => x.code === draft.idType)!.id;
+      const r = await readCard({ id_type_id: typeId, source: "CAMERA", images: [b64], ocr: false });
+      if (!mounted.current) return; // reset meanwhile: this token must not reach the next visitor
+      // the new image replaces the stored one for this and later visits (owner's ruling 2026-12-31)
+      update({ documentToken: r.document_token, cardPhoto: r.card_photo });
+      setCardCam(false);
+    } catch {
+      if (mounted.current) setCardErr(true);
+    } finally {
+      if (mounted.current) setCardBusy(false);
+    }
+  };
 
   const stop = () => {
     stream.current?.getTracks().forEach((tr) => tr.stop());
@@ -132,6 +157,22 @@ export function Photo() {
           </div>
         )}
       </div>
+      {cardShown && (
+        <section className="card-review">
+          <h2 className="label">{t("photo.card")}</h2>
+          {cardCam ? (
+            <CardCamera onCapture={recapture} busy={cardBusy} />
+          ) : (
+            <>
+              <img src={cardShown} alt={t("photo.card")} />
+              <button className="btn ghost wide" onClick={() => { stop(); setCardCam(true); }}>
+                <RotateCcw size={32} /> {t("photo.cardRetake")}
+              </button>
+            </>
+          )}
+          {cardErr && <p className="field-error" role="alert">{t("photo.cardFailed")}</p>}
+        </section>
+      )}
     </Shell>
   );
 }

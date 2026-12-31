@@ -15,7 +15,7 @@ export function IdType() {
   const pick = (id: T) => {
     // Switching card type (or leaving Kartu Visitor) invalidates whatever the previous card filled in.
     if (draft.idType !== id || draft.entryMode === "BUILDING")
-      update({ idType: id, idNumber: "", name: "", documentToken: null, returning: null, entryMode: "SCAN" });
+      update({ idType: id, idNumber: "", name: "", documentToken: null, cardPhoto: null, returning: null, entryMode: "SCAN" });
     go("scan");
   };
 

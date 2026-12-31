@@ -66,6 +66,7 @@ class Returning(BaseModel):
     last_visit: LastVisit | None
     face_photo: str | None = None  # data URL of the latest face photo, shown pre-filled on the photo step
     has_id_card: bool = False  # an ID card image is on file: manual entry may skip photographing the card
+    id_card_photo: str | None = None  # data URL of that latest card image, shown with a retake on the photo step
 
 
 class OcrOut(BaseModel):
@@ -74,6 +75,7 @@ class OcrOut(BaseModel):
     warnings: list[str]
     template: str | None = None  # card format read (docs/ocr-card-templates.md); None when nothing was read
     document_token: str
+    card_photo: str  # data URL of the kept card side, shown on the photo step
     returning: Returning | None = None
 
 
@@ -127,14 +129,19 @@ def returning_by_number(
     )
     face_file = storage.path_for(face.storage_key) if face else None
     # A row is not enough: some legacy images were missing from the backup, and those visitors must photograph again.
-    cards = db.query(VisitorDocument.storage_key).filter_by(visitor_id=v.id, document_type="ID_CARD")
-    has_card = any(storage.path_for(key).is_file() for (key,) in cards)
+    cards = (
+        db.query(VisitorDocument)
+        .filter_by(visitor_id=v.id, document_type="ID_CARD")
+        .order_by(VisitorDocument.captured_at.desc(), VisitorDocument.id.desc())
+    )
+    card = next((d for d in cards if storage.path_for(d.storage_key).is_file()), None)
     return Returning(
         name=v.name,
         phone=v.phone,
         email=v.email,
         company=company.name if company else None,
-        has_id_card=has_card,
+        has_id_card=card is not None,
+        id_card_photo=_data_url(storage.path_for(card.storage_key).read_bytes(), card.mime) if card else None,
         face_photo=f"data:{face.mime};base64,{base64.b64encode(face_file.read_bytes()).decode()}"
         if face and face_file and face_file.is_file()  # legacy images can be missing from the backup
         else None,
@@ -193,7 +200,11 @@ def kiosk_ocr(body: OcrIn, kiosk: Kiosk = Depends(current_kiosk), db: Session = 
     token = _pending(db, kiosk, body.id_type_id, body.source, images[side], ocr_result)
     returning = returning_for(db, kiosk, code, parsed)
     db.commit()
-    return OcrOut(**ocr_result, document_token=token, returning=returning)
+    return OcrOut(**ocr_result, document_token=token, card_photo=_data_url(images[side][0]), returning=returning)
+
+
+def _data_url(data: bytes, mime: str = "image/jpeg") -> str:
+    return f"data:{mime};base64,{base64.b64encode(data).decode()}"
 
 
 def _pending(
@@ -233,6 +244,7 @@ class BuildingCardOut(BaseModel):
     lobby_name: str  # the name the building lobby registered: what the visitor confirms
     document_token: str | None  # their ID card image, ready for the visit; None: the kiosk photographs the card
     face_photo: str | None  # data URL of their webcam photo, for a visitor new to us
+    card_photo: str | None  # data URL of the ID card image behind document_token
     returning: Returning | None  # known to us by this ID number: our data wins over theirs
 
 
@@ -292,13 +304,14 @@ def kiosk_building_card(
         kiosk=kiosk,
         detail={"code": visitor_code, "found": True, "known": returning is not None},
     )
-    token = face = None
+    token = face = card_photo = None
     if not (returning and returning.has_id_card):
         card = _building_image(found.id_card_path)
         token = _pending(db, kiosk, type_id, "BUILDING", card, None) if card else None
+        card_photo = _data_url(card[0]) if card else None
     if not (returning and returning.face_photo):
         photo = _building_image(found.face_path)
-        face = f"data:image/jpeg;base64,{base64.b64encode(photo[0]).decode()}" if photo else None
+        face = _data_url(photo[0]) if photo else None
     db.commit()
     return BuildingCardOut(
         lobby_name=found.name,
@@ -309,6 +322,7 @@ def kiosk_building_card(
         company=found.company or None,
         document_token=token,
         face_photo=face,
+        card_photo=card_photo,
         returning=returning,
     )
 

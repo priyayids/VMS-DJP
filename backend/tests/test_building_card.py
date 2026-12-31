@@ -195,6 +195,15 @@ def test_a_card_row_without_its_file_is_not_a_card_on_file(client, db, kiosk):
     assert r.json()["has_id_card"] is False  # a legacy image lost in the backup: the card is photographed again
 
 
+def test_returning_visitor_sees_their_stored_card(client, db, kiosk):
+    v = make_visitor(db, id_number=NIK)
+    db.add(VisitorDocument(visitor_id=v.id, document_type="ID_CARD", source="SCANNER", storage_key=_card_file(),
+                           sha256="0" * 64, mime="image/jpeg"))  # fmt: skip
+    db.flush()
+    r = client.post("/api/v1/kiosk/returning", json={"id_type_id": type_id("KTP"), "id_number": NIK}, headers=kiosk[1])
+    assert r.json()["has_id_card"] is True and r.json()["id_card_photo"] == "data:image/jpeg;base64,/9gganBlZw=="
+
+
 def _refs(db):
     p, f = VisitPurpose(name="Monitoring"), Floor(name="Lantai 5")
     db.add_all([p, f])
@@ -227,6 +236,7 @@ def test_new_visitor_gets_their_data_and_images(client, db, kiosk, monkeypatch):
     assert r.status_code == 200 and card["returning"] is None
     assert card["name"] == "Budi Santoso" and card["id_type_id"] == type_id("KTP") and card["id_number"] == NIK
     assert card["document_token"] and card["face_photo"].startswith("data:image/jpeg;base64,")
+    assert card["card_photo"].startswith("data:image/jpeg;base64,")  # shown with a retake on the photo step
 
     assert _register(client, kiosk, db, card).status_code == 201
     visit = db.query(VisitRequest).one()

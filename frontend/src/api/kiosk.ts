@@ -34,6 +34,7 @@ export interface BuildingCard {
   name: string; id_type_id: number; id_number: string; phone: string | null; company: string | null;
   document_token: string | null; // their ID card image; null: the card is photographed here
   face_photo: string | null; // data URL of their webcam photo (a visitor new to us)
+  card_photo: string | null; // data URL of the image behind document_token
   returning: OcrResult["returning"]; // known to us by that ID number: our data wins
 }
 /** Kartu Visitor: today's open visit on this visitor code in the building-floor VMS (404 badge_not_found). */

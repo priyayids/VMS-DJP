@@ -30,6 +30,7 @@ export interface Draft {
   seksiPkl: string;
   // from /kiosk/ocr: the ID image token (required to register), how it was captured, and how sure the reading is
   documentToken: string | null;
+  cardPhoto: string | null; // data URL of the image behind documentToken, shown on the photo step
   entryMode: EntryMode;
   ocrConfidence: Record<string, number>;
   ocrWarnings: string[];
@@ -84,6 +85,7 @@ export const emptyDraft = (): Draft => ({
   escort: null,
   seksiPkl: "",
   documentToken: null,
+  cardPhoto: null,
   entryMode: "SCAN",
   ocrConfidence: {},
   ocrWarnings: [],
