@@ -80,12 +80,25 @@ def import_users(ctx: Ctx) -> None:
     ctx.report.source("tbl_user", len(rows))
     roles = {r.code: r.id for r in ctx.db.query(Role)}
     have = ctx.existing(AppUser)
+    # Accounts made on the new server keep their username: an old account with the same name is not imported, and its
+    # history (approvals, check-ins, audit) is linked to the new-server account instead (owner, 2026-12-31).
+    local = {
+        u.username.strip().lower(): u
+        for u in ctx.db.query(AppUser).filter(AppUser.legacy_id.is_(None), AppUser.active.is_(True))
+    }
     for r in rows:
         code = ROLES.get((r["usergroup"] or "").strip())
         if code is None:
             ctx.report.outcome("tbl_user", "rejected", r["id"], "unknown_usergroup")
             continue
         user = have.get(r["id"])
+        taken = local.get(r["username"].strip().lower())
+        if user is None and taken is not None:
+            ctx.users_by_username[taken.username.lower()] = taken.id
+            if code == "SEKSI_PKL":  # old visits name their officer by the old account's name
+                ctx.pkl_by_name[t.person_key(" ".join(r["name"].split()))] = taken.id
+            ctx.report.outcome("tbl_user", "merged", r["id"], "username_on_new_server")
+            continue
         if user is None:
             # Password and role only on creation: a rerun after go-live must not undo changes made in the new system.
             # Legacy bcrypt hashes are kept; login upgrades them to argon2 (auth.security.needs_rehash).
@@ -104,10 +117,21 @@ def import_masters(ctx: Ctx) -> None:
         rows = ctx.rows(f"SELECT * FROM {table} ORDER BY id")
         ctx.report.source(table, len(rows))
         have = ctx.existing(model)
+        # As for accounts: an entry made on the new server with the same name is used, not doubled in the lists.
+        local = {
+            " ".join(m.name.split()).lower(): m
+            for m in ctx.db.query(model).filter(model.legacy_id.is_(None), model.active.is_(True))
+        }
         by_uuid, by_id = {}, {}
         for r in rows:
+            name = " ".join((r[name_col] or f"(tanpa nama {r['id']})").split())
+            taken = local.get(name.lower())
+            if r["id"] not in have and taken is not None:
+                by_uuid[ref_key(r["uuid"])], by_id[r["id"]] = taken.id, taken.id
+                ctx.report.outcome(table, "merged", r["id"], "name_on_new_server")
+                continue
             item = have.get(r["id"]) or model(legacy_id=r["id"])
-            item.name = " ".join((r[name_col] or f"(tanpa nama {r['id']})").split())
+            item.name = name
             item.description = r[desc_col] if desc_col else None
             ctx.db.add(item)
             ctx.db.flush()
