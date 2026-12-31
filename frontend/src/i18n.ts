@@ -132,6 +132,7 @@ const dict = {
   "visit.title": ["Tujuan kunjungan", "Purpose of visit"],
   "visit.purpose": ["Keperluan", "Purpose"],
   "visit.choosePurpose": ["Pilih keperluan", "Choose a purpose"],
+  "visit.chooseFloor": ["Pilih gedung/lantai", "Choose a floor"],
   "visit.floor": ["Lantai tujuan", "Destination floor"],
   "visit.date": ["Tanggal kunjungan", "Visit date"],
   "visit.today": ["Hari ini", "Today"],

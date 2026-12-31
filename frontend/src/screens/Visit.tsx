@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { useT } from "../i18n";
 import { useFlow } from "../flow";
-import { Chip, ErrorText, Field, NavFooter, Req, Select, Shell } from "../ui";
+import { Chip, Field, NavFooter, Req, Select, Shell } from "../ui";
 import { useOptions } from "../kioskData";
 import { hasErrors, MAX, visitErrors } from "../validation";
 import { today } from "../types";
@@ -18,6 +18,10 @@ export function Visit() {
   const [tried, setTried] = useState(false);
   const [showDoc, setShowDoc] = useState(draft.docNumber !== "");
   const errors = tried ? visitErrors(draft) : {};
+  // Most visitors go to the Data Center floor: preset the first floor in Master Data order (put it first there).
+  useEffect(() => {
+    if (!draft.floorId && floors.length) update({ floorId: String(floors[0].id) });
+  }, [draft.floorId, floors, update]);
 
   const submit = () => {
     setTried(true);
@@ -34,17 +38,10 @@ export function Visit() {
           options={lastIfOther(purposes).map((p) => ({ value: String(p.id), label: p.name }))} />
       </Field>
 
-      <section>
-        <h2 className="label">{t("visit.floor")} <Req /></h2>
-        <div className="chips">
-          {floors.map((f) => (
-            <Chip key={f.id} on={draft.floorId === String(f.id)} onClick={() => update({ floorId: String(f.id) })}>
-              {f.name}
-            </Chip>
-          ))}
-        </div>
-        <ErrorText code={errors.floorId} />
-      </section>
+      <Field required label={t("visit.floor")} error={errors.floorId}>
+        <Select value={draft.floorId} onChange={(v) => update({ floorId: v })} placeholder={t("visit.chooseFloor")}
+          options={floors.map((f) => ({ value: String(f.id), label: f.name }))} />
+      </Field>
 
       <section>
         <h2 className="label">{t("visit.date")} <Req /></h2>
