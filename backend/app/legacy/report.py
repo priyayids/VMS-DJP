@@ -47,10 +47,11 @@ class Report:
         for table, c in sorted(self.counts.items()):
             notes = ", ".join(f"{k[5:]}={v}" for k, v in sorted(c.items()) if k.startswith("note:"))
             lines.append(f"| {table} | " + " | ".join(str(c[k]) for k in ("in", *FINAL)) + f" | {notes} |")
-        (directory / "summary.md").write_text("\n".join(lines) + "\n")
-        with (directory / "rows.csv").open("w", newline="") as f:
+        (directory / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with (directory / "rows.csv").open("w", newline="", encoding="utf-8") as f:
             csv.writer(f).writerows([("table", "legacy_id", "outcome", "reason"), *self.rows])
-        with (directory / "company_merges.csv").open("w", newline="") as f:
+        # utf-8: on Windows the default (cp1252) fails on a company name, after the import has committed
+        with (directory / "company_merges.csv").open("w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(("normalized", "spellings"))
             w.writerows((k, " | ".join(sorted(v))) for k, v in sorted(self.company_spellings.items()) if len(v) > 1)
